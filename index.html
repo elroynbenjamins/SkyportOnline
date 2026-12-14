@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aerovia flight ops</title>
+<meta name="claude:search" content="A playable prototype of a multiplayer airline tycoon game. A live map of Europe shows about 1,800 aircraft from rival carriers flying real great-circle routes between airports, all derived from the clock rather than stored. A shared slot board posts jobs that rivals take if you are slow, a home airport view upgrades buildings like the office and gates, and a fleet view buys aircraft. Similar to Skyrama, Airline Manager and idle tycoon games.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="src/app.css">
+</head>
+<body>
+
+<header class="bar">
+  <span class="logo">
+    <svg width="22" height="22" viewBox="0 0 26 26" aria-hidden="true">
+      <path d="M13 3.6c.95 0 1.6 1.6 1.6 3.6v2.4l6.4 3.7v2l-6.4-1.9v3.6l2.1 1.6v1.6L13 19.4l-3.7.8v-1.6l2.1-1.6v-3.6L5 15.3v-2l6.4-3.7V7.2c0-2 .65-3.6 1.6-3.6z" fill="#5b89ff"/>
+    </svg>
+    Aerovia
+  </span>
+
+  <nav class="tabs" role="tablist">
+    <button id="tab-map"   role="tab" aria-selected="true">World map</button>
+    <button id="tab-board" role="tab" aria-selected="false">Slot board</button>
+    <button id="tab-depot" role="tab" aria-selected="false">Home airport</button>
+    <button id="tab-fleet" role="tab" aria-selected="false">Fleet</button>
+  </nav>
+
+  <div class="stats">
+    <span class="stat"><span>NET WORTH</span><b id="hNet">&euro;0</b></span>
+    <span class="stat"><span>BALANCE</span><b id="hCash">&euro;0</b></span>
+    <span class="lvl">
+      <span class="stat"><span>LEVEL</span><b id="hLevel">1</b></span>
+      <span class="xpwrap">
+        <span class="xpbar"><i id="hXpBar" style="width:0%"></i></span>
+        <span class="xptxt" id="hXpTxt">0 XP</span>
+      </span>
+    </span>
+    <button class="ghost" id="resetBtn">Reset airline</button>
+  </div>
+</header>
+
+<div class="stage">
+
+  <!-- ============ WORLD MAP ============ -->
+  <section class="view" id="view-map" role="tabpanel">
+    <canvas id="map"></canvas>
+    <div class="hud">
+      <div class="l1">
+        <span class="live"><span class="dot"></span>LIVE</span>
+        <span id="hudClock">00:00</span>
+      </div>
+      <div class="l2"><span id="hudCount">0 aircraft airborne, </span><b id="hudMine">0</b> are yours</div>
+    </div>
+    <div class="layers">
+      <button data-layer="lights">City lights</button>
+      <button data-layer="routes">Routes</button>
+      <button data-layer="labels">Labels</button>
+    </div>
+    <div class="selbox" id="selBox"></div>
+    <div class="maphint">Drag to pan &middot; scroll to zoom &middot; click any aircraft</div>
+  </section>
+
+  <!-- ============ SLOT BOARD ============ -->
+  <section class="view" id="view-board" role="tabpanel" hidden>
+    <div class="wrap">
+      <div class="phead">
+        <h1>Slot board</h1>
+        <span class="meta" id="boardWin"></span>
+        <span class="meta r" id="boardFree"></span>
+      </div>
+      <div class="panel">
+        <div class="ptitle">Europe
+          <span class="meta">Every carrier sees this board &middot; first to accept gets the slot</span>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead><tr>
+              <th>Route</th><th>Distance</th><th>Sized for</th>
+              <th>Pays you</th><th>Net</th><th>Status</th><th>Accept</th>
+            </tr></thead>
+            <tbody id="boardBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ HOME AIRPORT ============ -->
+  <section class="view" id="view-depot" role="tabpanel" hidden>
+    <div class="depot">
+      <div class="bldlist">
+        <span class="hdr">BUILDINGS</span>
+        <div id="bldList"></div>
+      </div>
+      <div class="apronwrap">
+        <canvas id="apron"></canvas>
+        <div class="apronlabel">APRON &middot; aircraft on the ground are parked at your stands</div>
+      </div>
+      <div class="detail" id="bldDetail"></div>
+    </div>
+  </section>
+
+  <!-- ============ FLEET ============ -->
+  <section class="view" id="view-fleet" role="tabpanel" hidden>
+    <div class="wrap">
+      <div class="phead">
+        <h1>Fleet</h1>
+        <span class="meta r" id="fleetCount"></span>
+      </div>
+      <div class="panel">
+        <div class="ptitle">Your aircraft</div>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Registration</th><th>Capacity</th><th>Cruise</th><th>Range</th><th>Status</th></tr></thead>
+            <tbody id="fleetBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="ptitle">Buy an aircraft
+          <span class="meta">Margin is revenue minus direct cost, per kilometre</span>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Type</th><th>Cruise</th><th>Range</th><th>Margin</th><th>Price</th><th></th></tr></thead>
+            <tbody id="marketBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<footer class="strip">
+  <span class="lbl">IN THE AIR</span>
+  <div id="stripBody"></div>
+</footer>
+
+<div class="toast" id="toast"></div>
+
+<div class="modal" id="catchup" hidden>
+  <div class="card">
+    <div class="eyebrow">WHILE YOU WERE AWAY</div>
+    <h2>Your airline kept flying</h2>
+    <div id="cuBody"></div>
+    <button class="btn accent wide" id="cuClose">Back to work</button>
+  </div>
+</div>
+
+<!-- Leave AEROVIA_CONFIG commented out to play the single-player build.
+     Fill it in (see .env.example) to run against your Supabase project. -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+  // Multiplayer. Comment this block out to play the single-player build,
+  // which needs no server at all.
+  //
+  // The publishable key is meant to be in the browser: on its own it can
+  // do nothing that row level security does not allow, and this schema
+  // grants clients no writes anywhere. Never put the SECRET key here.
+  window.AEROVIA_CONFIG = {
+    url:     "https://rwjlpyeslvdzonfvavva.supabase.co",
+    anonKey: "sb_publishable_g9ymeqoldDe0KuANpvWtwQ_j__TGJD5",
+    home:    "AMS"
+  };
+</script>
+<script src="src/data.js"></script>
+<script src="src/sim.js"></script>
+<script src="src/net.js"></script>
+<script src="src/ui.js"></script>
+<script>UI.boot();</script>
+</body>
+</html>

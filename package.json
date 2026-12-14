@@ -1,0 +1,16 @@
+{
+  "name": "aerovia",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A multiplayer airline tycoon where the world is derived from the clock instead of simulated.",
+  "type": "module",
+  "scripts": {
+    "dev": "python3 -m http.server 5173 --directory .",
+    "db:start": "supabase start",
+    "db:reset": "supabase db reset",
+    "db:push": "supabase db push",
+    "db:seed": "node scripts/gen-seed.mjs > supabase/migrations/0005_seed.sql",
+    "test:parity": "node scripts/check-parity.mjs"
+  },
+  "license": "MIT"
+}

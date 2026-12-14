@@ -1,0 +1,53 @@
+# The browser generates the slot board; the server regenerates it to
+# validate an accept. If the two ever disagree, every accept fails — so
+# this runs the migrations against a real Postgres and asserts the two
+# implementations produce identical worlds.
+name: world parity
+
+on: [push, pull_request]
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd pg_isready --health-interval 10s
+          --health-timeout 5s --health-retries 5
+        ports: [5432:5432]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+
+      - name: Stand in for Supabase's auth schema
+        run: |
+          psql "$DB" -v ON_ERROR_STOP=1 <<'SQL'
+          create extension if not exists pgcrypto;
+          create schema auth;
+          create table auth.users (id uuid primary key default gen_random_uuid(), email text);
+          do $$ begin create role anon; exception when duplicate_object then null; end $$;
+          do $$ begin create role authenticated; exception when duplicate_object then null; end $$;
+          create table auth._session (uid uuid);
+          create function auth.uid() returns uuid language sql stable
+            as $f$ select uid from auth._session limit 1 $f$;
+          grant usage on schema auth to anon, authenticated;
+          grant select on auth._session to anon, authenticated;
+          SQL
+        env:
+          DB: postgresql://postgres:postgres@localhost:5432/postgres
+
+      - name: Apply migrations
+        run: |
+          for f in supabase/migrations/*.sql; do
+            echo "-- $f"
+            psql "$DB" -v ON_ERROR_STOP=1 -q -f "$f"
+          done
+        env:
+          DB: postgresql://postgres:postgres@localhost:5432/postgres
+
+      - name: Assert the JS and SQL worlds match
+        run: node scripts/check-parity.mjs "psql postgresql://postgres:postgres@localhost:5432/postgres"

@@ -1,0 +1,69 @@
+# Publishes the playable game to GitHub Pages.
+#
+# One manual step before the first run: in the repository, open
+# Settings -> Pages and set Source to "GitHub Actions". After that every
+# push to main redeploys automatically.
+#
+# Only the files the browser actually needs are published. The SQL, docs
+# and scripts stay in the repository but are not part of the site.
+name: Deploy to Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Let a running deploy finish rather than cancelling it halfway.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assemble the site
+        run: |
+          mkdir -p site
+          cp index.html site/
+          cp -r src vendor site/
+          # tell Pages not to run Jekyll over it
+          touch site/.nojekyll
+          # A custom domain: drop a CNAME file in the repository root
+          # containing just the hostname (e.g. play.example.com) and set the
+          # same domain under Settings -> Pages. Nothing else to change.
+          if [ -f CNAME ]; then cp CNAME site/ && echo "custom domain: $(cat CNAME)"; fi
+          echo "--- site contents ---"
+          find site -type f | sort
+
+      - name: Check nothing references a file we did not publish
+        run: |
+          missing=0
+          for ref in $(grep -oE '(src|href)="[^"]+"' site/index.html \
+                       | sed -E 's/.*="([^"]+)".*/\1/' \
+                       | grep -v '^https\?://'); do
+            if [ ! -f "site/$ref" ]; then echo "MISSING: $ref"; missing=1; fi
+          done
+          [ "$missing" = 0 ] && echo "every local reference resolves"
+          exit $missing
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

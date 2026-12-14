@@ -43,6 +43,26 @@ Two settings in the Supabase dashboard:
    through wrappers in `public` (see `0006_public_api.sql`), so you do not
    need to touch *Exposed schemas*.
 
+## Publish it
+
+The game is static files, so GitHub Pages serves it as-is. The workflow in
+`.github/workflows/pages.yml` publishes `index.html`, `src/` and `vendor/`
+on every push to `main`.
+
+One manual step, once: **Settings → Pages → Source: GitHub Actions**. The
+first deploy runs straight after, and the URL appears on that same page and
+in the Actions run summary.
+
+For a custom domain later, put the hostname in a `CNAME` file at the
+repository root and set the same domain under Settings → Pages. The
+workflow copies it into the published site; nothing else changes.
+
+Note that `index.html` carries your Supabase **publishable** key, and that
+is correct — it is designed to be public. What protects the data is row
+level security plus the `SECURITY DEFINER` functions, not the secrecy of
+that key. The **secret** key must never appear in this repository or in the
+browser. See [Security model](#security-model).
+
 ## How it fits together
 
 ```

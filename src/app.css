@@ -233,3 +233,95 @@ td.act{text-align:right; width:1%}
 .cu-grid div{background:var(--surface-2); border:1px solid var(--line); border-radius:var(--r-sm);
   padding:12px; text-align:center; font-size:11.5px; color:var(--ink-3); line-height:1.4}
 .cu-grid span{display:block; font:600 21px/1.2 var(--font-mono); color:var(--ink); margin-bottom:3px}
+
+/* ======================================================================
+   AUTH
+   The gate, the naming step and the claim panel share one card.
+   ==================================================================== */
+/* a class selector beats the browser's [hidden] rule, so say it here */
+.authwrap[hidden], .acct[hidden], .oauth[hidden], .rule[hidden], .fld[hidden]{display:none}
+.authwrap{
+  position:fixed; inset:0; z-index:60; display:grid; place-items:center;
+  padding:24px; background:color-mix(in srgb, var(--paper) 88%, #000);
+  backdrop-filter:blur(3px); overflow:auto;
+}
+.authcard{
+  width:100%; max-width:390px; background:var(--surface);
+  border:1px solid var(--line); border-radius:14px; padding:26px 26px 22px;
+  box-shadow:0 24px 60px #0008;
+}
+.authbrand{
+  display:flex; align-items:center; gap:9px; font-weight:650; font-size:17px;
+  letter-spacing:-.02em; margin-bottom:20px;
+}
+.authcard h2{margin:0 0 4px; font-size:21px; letter-spacing:-.02em}
+.authsub{margin:0 0 18px; color:var(--ink-3); font-size:13px; line-height:1.5}
+
+.fld{display:block; margin-bottom:12px}
+.fld span{
+  display:block; margin-bottom:5px; font:10px/1 var(--font-mono);
+  letter-spacing:.07em; color:var(--ink-3); text-transform:uppercase;
+}
+.fld input{
+  width:100%; box-sizing:border-box; padding:9px 11px;
+  background:var(--surface-2); color:var(--ink);
+  border:1px solid var(--line-strong); border-radius:8px;
+  font:14px/1.2 var(--font-sans);
+}
+.fld input::placeholder{color:var(--ink-3)}
+.fld input:focus{border-color:var(--accent); outline:none}
+
+.authcard .wide{width:100%; justify-content:center}
+.authcard .primary{
+  padding:10px 14px; margin-top:4px; border:0; border-radius:8px;
+  background:var(--accent); color:#fff; font:600 14px/1 var(--font-sans);
+  cursor:pointer;
+}
+.authcard .primary:hover{filter:brightness(1.08)}
+.authcard .ghost{padding:10px 14px; border-radius:8px; font-size:14px}
+
+.oauth{
+  display:flex; align-items:center; justify-content:center; gap:9px;
+  width:100%; box-sizing:border-box; margin-bottom:8px; padding:9px 14px;
+  background:var(--surface-2); color:var(--ink);
+  border:1px solid var(--line-strong); border-radius:8px;
+  font:14px/1 var(--font-sans); cursor:pointer;
+}
+.oauth:hover{border-color:var(--line-strong); background:#ffffff0d}
+
+.rule{
+  display:flex; align-items:center; gap:10px; margin:16px 0;
+  color:var(--ink-3); font:10px/1 var(--font-mono); letter-spacing:.07em;
+  text-transform:uppercase;
+}
+.rule::before,.rule::after{content:""; flex:1; height:1px; background:var(--line)}
+
+.swap{margin:12px 0 0; text-align:center; font-size:13px; color:var(--ink-3)}
+.linkish{
+  background:none; border:0; padding:0 0 0 4px; cursor:pointer;
+  color:var(--accent-text); font:inherit; text-decoration:underline;
+}
+.fine{margin:12px 0 0; font-size:12px; line-height:1.5; color:var(--ink-3)}
+
+.authmsg{
+  margin:14px 0 0; padding:9px 11px; border-radius:8px; font-size:13px;
+  line-height:1.45; background:var(--surface-2); color:var(--ink-2);
+  border:1px solid var(--line);
+}
+.authmsg.bad {background:var(--bad-soft);  border-color:var(--bad);  color:var(--ink)}
+.authmsg.good{background:var(--good-soft); border-color:var(--good); color:var(--ink)}
+.authcard button[disabled]{opacity:.55; cursor:default}
+
+/* header account chip */
+.acct{display:flex; align-items:center; gap:8px; margin-left:4px}
+.acct .who{
+  font:10px/1 var(--font-mono); letter-spacing:.06em; color:var(--ink-3);
+  text-transform:uppercase; white-space:nowrap;
+}
+.acct .who.guest{color:var(--warn)}
+
+/* .ghost:hover goes red because it was written for "Reset airline".
+   These buttons are not destructive, so give them a neutral hover. */
+.acct .ghost:hover, .authcard .ghost:hover{
+  border-color:var(--accent); color:var(--accent-text);
+}

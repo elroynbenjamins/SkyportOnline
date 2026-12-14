@@ -38,13 +38,25 @@ supabase link --project-ref YOUR-REF
 supabase db push
 ```
 
-Two settings in the Supabase dashboard:
+Then set up sign-in — see [SETUP.md](SETUP.md) for the detail. In short:
 
-1. **Authentication → Providers → Anonymous** — turn it on. The client signs
-   in anonymously so a first-time player needs no account.
-2. Nothing else. The game schema is private and every client call goes
+1. **Authentication → Providers** — turn on *Anonymous* for guest play, and
+   whichever of *Google* and *Discord* you want. The gate reads
+   `/auth/v1/settings` and shows only what is enabled, so a provider you have
+   not configured is never offered.
+2. **Authentication → URL Configuration** — put the URL the game is served
+   from in *Site URL* and *Redirect URLs*, or sign-in round trips come back
+   to the wrong place.
+3. Decide about *Confirm email*. Leaving it on without your own SMTP will
+   lock players out: a free project sends only a couple of emails an hour.
+4. Nothing else. The game schema is private and every client call goes
    through wrappers in `public` (see `0006_public_api.sql`), so you do not
    need to touch *Exposed schemas*.
+
+Three ways in, and the guest path is not a lesser one: a guest gets a real
+account that `found_airline` ties an airline to, and claiming it later adds
+an email or an OAuth identity to that *same* user — so nothing is migrated
+and no progress can be lost.
 
 ## Publish it
 

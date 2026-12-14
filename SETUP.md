@@ -19,13 +19,62 @@ supabase link --project-ref rwjlpyeslvdzonfvavva
 supabase db push
 ```
 
-## 2. Turn on anonymous sign-in
+## 2. Set up sign-in
+
+The sign-in gate reads `/auth/v1/settings` and offers only the methods your
+project actually has switched on, so you never show a player a button that
+leads to an error page. Enable one and it appears; no code change.
+
+### Guest play
 
 Dashboard → **Authentication** → **Providers** → **Anonymous** → enable.
 
-The client calls `signInAnonymously()` so a first-time player gets an
-airline without making an account. Without this, the game will tell you it
-could not sign in.
+A guest gets a real account, just an anonymous one, so `found_airline` ties
+the airline to it exactly as it would to an email account. Turn this off and
+the "Play as guest" button disappears.
+
+### Email and password
+
+Enabled by default. One decision to make, under **Authentication** →
+**Providers** → **Email**:
+
+| Confirm email | What happens | What it needs |
+|---|---|---|
+| **off** | Signing up returns a session immediately and play starts | nothing |
+| **on** | A confirmation email is sent and must be clicked first | your own SMTP |
+
+A free project's built-in email sender allows only **a couple of messages an
+hour** and is meant for testing, so leaving confirmation on without custom
+SMTP will lock real players out with "email rate limit exceeded". Either turn
+confirmation off, or set up SMTP under **Project Settings** → **Authentication**
+→ **SMTP Settings** before you share the link. The gate warns about the
+confirmation step when it detects this setting is on.
+
+This also affects **claiming a guest airline by email**, which sends the same
+kind of confirmation.
+
+### Google and Discord
+
+Create the OAuth app with the provider, then paste the client ID and secret
+into Dashboard → **Authentication** → **Providers**. The callback URL to give
+the provider is shown on that same page and looks like:
+
+```
+https://YOUR-REF.supabase.co/auth/v1/callback
+```
+
+### URLs — do not skip this
+
+Dashboard → **Authentication** → **URL Configuration**:
+
+- **Site URL** — where the game is served, e.g.
+  `https://yourname.github.io/YourRepo/`
+- **Redirect URLs** — add the same URL, plus any other place you run it,
+  e.g. `http://127.0.0.1:5173/`
+
+OAuth and confirmation links come back to these. If the game's URL is not
+listed, a player will be bounced somewhere else after signing in and will
+appear not to be signed in at all.
 
 ## 3. Open it
 

@@ -38,6 +38,11 @@
       </span>
     </span>
     <button class="ghost" id="resetBtn">Reset airline</button>
+    <span class="acct" id="acct" hidden>
+      <span class="who" id="acctWho"></span>
+      <button class="ghost" id="acctClaim" hidden>Save airline</button>
+      <button class="ghost" id="acctOut">Sign out</button>
+    </span>
   </div>
 </header>
 
@@ -169,9 +174,89 @@
     home:    "AMS"
   };
 </script>
+<!-- ===================================================================
+     Sign in. Shown only in multiplayer, before anything else loads.
+     Guest play is a first-class way in, not a downgrade: a guest gets a
+     real account that can be claimed later without losing progress.
+     =================================================================== -->
+<div class="authwrap" id="authWrap" hidden>
+  <div class="authcard">
+
+    <div class="authbrand">
+      <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
+        <path d="M13 3.6c.95 0 1.6 1.6 1.6 3.6v2.4l6.4 3.7v2l-6.4-1.9v3.6l2.1 1.6v1.6L13 19.4l-3.7.8v-1.6l2.1-1.6v-3.6L5 15.3v-2l6.4-3.7V7.2c0-2 .65-3.6 1.6-3.6z" fill="#5b89ff"/>
+      </svg>
+      Aerovia
+    </div>
+
+    <!-- 1. the gate -->
+    <section id="auth-gate">
+      <h2>Run an airline</h2>
+      <p class="authsub">Every player shares one map and one slot board.</p>
+
+      <label class="fld"><span>Email</span>
+        <input id="authEmail" type="email" autocomplete="email" placeholder="you@example.com"></label>
+      <label class="fld"><span>Password</span>
+        <input id="authPass" type="password" autocomplete="current-password" placeholder="at least 6 characters"></label>
+
+      <button class="primary wide" id="authGo">Sign in</button>
+      <p class="fine" id="authConfirmNote" hidden>Creating an account sends a
+        confirmation email you will need to click.</p>
+      <p class="swap"><span id="authSwapQ">No account?</span>
+        <button class="linkish" id="authSwap">Create one</button></p>
+
+      <div class="rule" id="authRule1"><span>or</span></div>
+
+      <button class="oauth" id="authGoogle">
+        <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285F4" d="M45 24c0-1.6-.1-2.7-.4-3.9H24v7.1h12c-.2 1.9-1.5 4.7-4.4 6.6l6.7 5.2C42.2 35.5 45 30.3 45 24z"/><path fill="#34A853" d="M24 46c5.9 0 10.9-2 14.5-5.3l-6.9-5.4c-1.8 1.3-4.3 2.2-7.6 2.2-5.8 0-10.7-3.8-12.5-9.1l-7.1 5.5C8 41.2 15.4 46 24 46z"/><path fill="#FBBC05" d="M11.5 28.4c-.5-1.4-.8-2.9-.8-4.4s.3-3 .7-4.4l-7.1-5.5C2.9 17 2 20.4 2 24s.9 7 2.3 9.9l7.2-5.5z"/><path fill="#EA4335" d="M24 10.2c4.1 0 6.9 1.8 8.5 3.3l6.2-6C34.9 4 29.9 2 24 2 15.4 2 8 6.8 4.3 14.1l7.1 5.5c1.8-5.3 6.8-9.4 12.6-9.4z"/></svg>
+        Continue with Google</button>
+      <button class="oauth" id="authDiscord">
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="#5865F2" d="M20.3 4.4A19.8 19.8 0 0 0 15.4 3l-.3.5c1.6.4 2.9 1 4.1 1.8a13.9 13.9 0 0 0-12.4 0A12 12 0 0 1 11 3.5L8.6 3a19.8 19.8 0 0 0-4.9 1.4C1.1 8.3.4 12.1.7 15.8a19.9 19.9 0 0 0 6 3l1.2-1.9c-.7-.3-1.3-.6-1.9-1l.5-.4a14.2 14.2 0 0 0 11.1 0l.5.4c-.6.4-1.2.7-1.9 1l1.2 1.9a19.8 19.8 0 0 0 6-3c.4-4.3-.6-8.1-3.1-11.4zM8.7 13.7c-1.2 0-2.1-1.1-2.1-2.4S7.5 8.9 8.7 8.9s2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 2.4zm6.6 0c-1.2 0-2.1-1.1-2.1-2.4s.9-2.4 2.1-2.4 2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 2.4z"/></svg>
+        Continue with Discord</button>
+
+      <div class="rule" id="authRule2"><span>or</span></div>
+
+      <button class="ghost wide" id="authGuest">Play as guest</button>
+      <p class="fine" id="authGuestNote">A guest airline is real and saved on the
+        server. You can put an email on it later from the header, and keep everything.</p>
+    </section>
+
+    <!-- 2. name it (first run, whichever way you came in) -->
+    <section id="auth-name" hidden>
+      <h2>Name your airline</h2>
+      <p class="authsub">This is what other players see on the board and the map.</p>
+      <label class="fld"><span>Airline name</span>
+        <input id="authName" maxlength="40" placeholder="Westermaat Air"></label>
+      <label class="fld"><span>Home airport</span>
+        <input id="authHome" maxlength="3" value="AMS" placeholder="AMS"></label>
+      <button class="primary wide" id="authFound">Start flying</button>
+      <p class="fine">You begin with one Dornier 228 and &euro;12,000.</p>
+    </section>
+
+    <!-- 3. claim a guest airline -->
+    <section id="auth-claim" hidden>
+      <h2>Save your airline</h2>
+      <p class="authsub">Add a way to sign in and you keep this airline on any
+        browser. Nothing is reset — it stays the same airline.</p>
+      <label class="fld"><span>Email</span>
+        <input id="claimEmail" type="email" autocomplete="email" placeholder="you@example.com"></label>
+      <label class="fld"><span>Password</span>
+        <input id="claimPass" type="password" autocomplete="new-password" placeholder="at least 6 characters"></label>
+      <button class="primary wide" id="claimGo">Save airline</button>
+      <div class="rule" id="claimRule"><span>or</span></div>
+      <button class="oauth" id="claimGoogle">Link a Google account</button>
+      <button class="oauth" id="claimDiscord">Link a Discord account</button>
+      <p class="swap"><button class="linkish" id="claimLater">Not now</button></p>
+    </section>
+
+    <p class="authmsg" id="authMsg" hidden></p>
+  </div>
+</div>
+
 <script src="src/data.js"></script>
 <script src="src/sim.js"></script>
 <script src="src/net.js"></script>
+<script src="src/auth.js"></script>
 <script src="src/ui.js"></script>
 <script>UI.boot();</script>
 </body>

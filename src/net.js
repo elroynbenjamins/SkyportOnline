@@ -116,32 +116,109 @@ var Store = (function () {
     return m ? m.reg : '??';
   }
 
+  /* Where Supabase should send a player back to after an OAuth round
+     trip. The page's own URL without query or hash, so it works the same
+     on GitHub Pages, a custom domain and localhost. This exact value must
+     be in the project's Auth -> URL Configuration -> Redirect URLs. */
+  function returnTo() {
+    return window.location.origin + window.location.pathname;
+  }
+
+  function unwrap(r) {
+    if (r && r.error) throw r.error;
+    return r && r.data;
+  }
+
   var Remote = {
     mode: 'supabase',
+
+    /* Everything about identity lives here so auth.js never has to know
+       Supabase exists. No call in this object founds an airline or reads
+       game state as a side effect -- the caller decides what happens
+       next, because the gate, the naming step and the claim panel each
+       need something different. */
+    auth: {
+      session: function () {
+        if (!sb) sb = window.supabase.createClient(cfg.url, cfg.anonKey);
+        return sb.auth.getSession().then(function (r) {
+          return unwrap(r) && r.data.session;
+        });
+      },
+      user: function () {
+        if (!sb) return Promise.resolve(null);
+        return sb.auth.getUser()
+          .then(function (r) { return (r && r.data && r.data.user) || null; })
+          .catch(function () { return null; });
+      },
+      signIn: function (email, pass) {
+        return sb.auth.signInWithPassword({ email: email, password: pass }).then(unwrap);
+      },
+      signUp: function (email, pass) {
+        return sb.auth.signUp({
+          email: email, password: pass,
+          options: { emailRedirectTo: returnTo() }
+        }).then(unwrap);
+      },
+      oauth: function (provider) {
+        return sb.auth.signInWithOAuth({
+          provider: provider, options: { redirectTo: returnTo() }
+        }).then(unwrap);
+      },
+      guest: function () {
+        return sb.auth.signInAnonymously().then(unwrap);
+      },
+      signOut: function () {
+        return sb.auth.signOut().then(function () { S = null; });
+      },
+
+      /* Claiming a guest airline. updateUser adds the email and password
+         to the SAME user row, so auth.uid() does not change and the
+         airline, fleet and ledger carry over untouched. */
+      claimEmail: function (email, pass) {
+        return sb.auth.updateUser({ email: email, password: pass })
+          .then(unwrap)
+          .then(function (d) {
+            /* With confirmations on, the email is pending until clicked. */
+            var u = d && d.user;
+            return { needsConfirm: !!(u && u.new_email) };
+          });
+      },
+      claimProvider: function (provider) {
+        return sb.auth.linkIdentity({
+          provider: provider, options: { redirectTo: returnTo() }
+        }).then(unwrap);
+      },
+
+      /* What this project actually has switched on. Public, needs only
+         the publishable key, and it is how the gate decides which ways
+         in to offer -- rather than showing a Google button that walks
+         the player into a raw JSON error page. Enable a provider in the
+         dashboard and the button appears; no code change. */
+      settings: function () {
+        return fetch(cfg.url + '/auth/v1/settings', { headers: { apikey: cfg.anonKey } })
+          .then(function (r) { return r.ok ? r.json() : {}; })
+          .catch(function () { return {}; });
+      },
+
+      state: function () { return rpc('aerovia_state'); },
+      found: function (name, home) {
+        return rpc('aerovia_found_airline', { p_name: name, p_home: home || cfg.home || 'AMS' });
+      }
+    },
+
+    /* Loads game state for whoever is signed in. Returns null when there
+       is no session or no airline yet; the caller shows the auth gate. */
     init: function () {
-      sb = window.supabase.createClient(cfg.url, cfg.anonKey);
+      if (!sb) sb = window.supabase.createClient(cfg.url, cfg.anonKey);
       return sb.auth.getSession()
         .then(function (r) {
-          if (r.data && r.data.session) return r.data.session;
-          /* Anonymous sign-in keeps the first run frictionless. Enable it
-             under Authentication -> Providers -> Anonymous. */
-          return sb.auth.signInAnonymously().then(function (r2) {
-            if (r2.error) throw new Error(
-              'Could not sign in: ' + r2.error.message +
-              ' (enable Anonymous sign-ins in your Supabase project).');
-            return r2.data.session;
+          if (!(r.data && r.data.session)) return null;
+          return rpc('aerovia_state').then(function (j) {
+            if (!j || !j.airline) return null;
+            S = shapeFromServer(j);
+            return S;
           });
-        })
-        .then(function () { return rpc('aerovia_state'); })
-        .then(function (j) {
-          if (!j || !j.airline) {
-            var nm = (cfg.carrierName || 'Carrier ' + Math.floor(Math.random() * 9000 + 1000));
-            return rpc('aerovia_found_airline', { p_name: nm, p_home: cfg.home || 'AMS' })
-              .then(function () { return rpc('aerovia_state'); });
-          }
-          return j;
-        })
-        .then(function (j) { S = shapeFromServer(j); return S; });
+        });
     },
     settle: function () {
       return rpc('aerovia_settle').then(function (res) {

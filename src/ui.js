@@ -703,14 +703,50 @@ var UI = (function () {
   }
 
   /* ====================================================================
+     ACCOUNT
+     ================================================================== */
+  /* Shows who you are, and nags a guest -- gently, once they have
+     something worth losing rather than the moment they arrive. */
+  function wireAccount() {
+    if (!Store.isRemote) return;
+    var box = el('acct');
+    box.hidden = false;
+    el('acctOut').onclick = function () {
+      Store.auth.signOut().then(function () { location.reload(); });
+    };
+    el('acctClaim').onclick = function () { Auth.openClaim(); };
+
+    Store.auth.user().then(function (u) {
+      if (!u) return;
+      var guest = !!u.is_anonymous;
+      el('acctWho').textContent = guest ? 'Guest' : (u.email || 'Signed in');
+      el('acctWho').classList.toggle('guest', guest);
+      el('acctClaim').hidden = !guest;
+      if (guest) el('acctWho').title =
+        'This airline lives on the server but only this browser can reach it. ' +
+        'Save it to sign in from anywhere.';
+    });
+  }
+
+  /* ====================================================================
      BOOT
      ================================================================== */
-  function boot() {
-    Store.init().then(function (state) {
+  function begin() {
+    return Store.init().then(function (state) {
       S = state;
       var gap = Store.mode === 'local' ? Sim.now() - (S.seenAt || Sim.now()) : 0;
       return Store.settle().then(function (events) { startUp(gap, events); });
-    }).catch(function (e) {
+    });
+  }
+
+  function boot() {
+    /* Single player has nobody to be, so it starts straight away.
+       Multiplayer asks who you are first; Auth.start calls us back once
+       there is both a session and an airline. */
+    var first = Store.isRemote
+      ? new Promise(function (go) { Auth.start(go); }).then(begin)
+      : begin();
+    first.catch(function (e) {
       document.body.innerHTML =
         '<div class="modal"><div class="card"><div class="eyebrow">COULD NOT START</div>' +
         '<h2>Backend unreachable</h2><p>' + esc(e.message) + '</p>' +
@@ -730,6 +766,7 @@ var UI = (function () {
     });
     el('cuClose').onclick = function () { el('catchup').hidden = true; };
     if (Store.mode !== 'local') el('resetBtn').hidden = true;
+    wireAccount();
     el('resetBtn').onclick = function () {
       if (!el('resetBtn').dataset.armed) {
         el('resetBtn').dataset.armed = '1';

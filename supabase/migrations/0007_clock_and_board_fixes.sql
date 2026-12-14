@@ -86,7 +86,16 @@ grant execute on function public.aerovia_board() to anon, authenticated;
 --    in the browser as an Internal Server Error. They are 400s (P0001).
 --    The lost-slot race used 40001 (class 40, also 500); 23505 gives the
 --    409 Conflict it actually is.
---    The function bodies in 0003 carry these codes; re-run that file, or
---    this one-liner if you only want the codes moved:
---      (nothing to do here -- 0003_rpc.sql is the source of truth)
+-- 5. found_airline reported a taken airline name as the raw constraint
+--    text ('duplicate key value violates unique constraint
+--    "airlines_name_key"'). It now checks the name and says so in words,
+--    and validates the length and home airport the same way.
+--
+--    Both of those live in function bodies in 0003_rpc.sql. Every
+--    statement in that file is `create or replace`, so the catch-up for
+--    an existing database is simply to run it again:
+--
+--      psql "$DATABASE_URL" -f supabase/migrations/0003_rpc.sql
+--
+--    It is idempotent and touches no data.
 -- ---------------------------------------------------------------------

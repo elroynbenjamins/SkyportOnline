@@ -13,19 +13,32 @@ $$;
 -- ---------- founding ----------
 create or replace function aerovia.found_airline(p_name text, p_home text default 'AMS')
 returns uuid language plpgsql security definer set search_path = aerovia, public as $$
-declare a_id uuid;
+declare a_id uuid; v_name text := btrim(p_name);
 begin
   if auth.uid() is null then raise exception 'Not signed in.' using errcode = '28000'; end if;
   if exists (select 1 from aerovia.airlines where user_id = auth.uid()) then
-    raise exception 'You already run an airline.' using errcode = '23505';
+    raise exception 'You already run an airline.' using errcode = 'P0001';
+  end if;
+  if length(v_name) < 2 or length(v_name) > 40 then
+    raise exception 'Airline names are 2 to 40 characters.' using errcode = 'P0001';
   end if;
   if not exists (select 1 from aerovia.airports where code = p_home) then
-    raise exception 'Unknown airport %', p_home using errcode = '23503';
+    raise exception 'Unknown airport %.', p_home using errcode = 'P0001';
+  end if;
+  -- Checked here so the player gets a sentence instead of the raw
+  -- constraint text; the unique index is still the real guarantee and
+  -- catches anyone who loses the race between this check and the insert.
+  if exists (select 1 from aerovia.airlines where lower(name) = lower(v_name)) then
+    raise exception 'That airline name is taken. Try another.' using errcode = 'P0001';
   end if;
 
-  insert into aerovia.airlines (user_id, name, home)
-       values (auth.uid(), btrim(p_name), p_home)
-    returning id into a_id;
+  begin
+    insert into aerovia.airlines (user_id, name, home)
+         values (auth.uid(), v_name, p_home)
+      returning id into a_id;
+  exception when unique_violation then
+    raise exception 'That airline name is taken. Try another.' using errcode = 'P0001';
+  end;
 
   insert into aerovia.buildings (airline_id, building)
   select a_id, b from unnest(array['office','gates','hangar','fuel','cargo']) b;

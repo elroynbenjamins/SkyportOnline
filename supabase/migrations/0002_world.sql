@@ -95,7 +95,7 @@ end $$;
 
 -- ---------- the market ----------
 create or replace function aerovia.window_ms() returns bigint
-  language sql immutable parallel safe as $$ select 900000::bigint $$;   -- 15 game-min
+  language sql immutable parallel safe as $$ select 14400000::bigint $$;  -- 4 game-hours = 2 real min at 120x
 
 create or replace function aerovia.offers_per_window() returns int
   language sql immutable parallel safe as $$ select 16 $$;
@@ -194,7 +194,9 @@ end $$;
 create or replace function aerovia.stands(p_level int) returns int
   language sql immutable as $$ select (array[2,4,7,12,20,32])[greatest(1,least(6,p_level))] $$;
 create or replace function aerovia.turnaround(p_level int) returns interval
-  language sql immutable as $$ select ((array[45,35,28,22,18])[greatest(1,least(5,p_level))] || ' minutes')::interval $$;
+  language sql stable as $$ select make_interval(secs =>
+    (array[45,35,28,22,18])[greatest(1,least(5,p_level))] * 60.0
+    / aerovia.time_scale()) $$;   -- ladder is GAME minutes; scale to real time
 create or replace function aerovia.scheduler_seats(p_level int) returns int
   language sql immutable as $$ select (array[0,1,2,4,8,12])[greatest(1,least(6,p_level))] $$;
 create or replace function aerovia.commission(p_level int) returns numeric

@@ -218,7 +218,7 @@ var Sim = (function () {
      Rivals claim on a seeded timer, so the board visibly empties even
      though no rival process exists. */
 
-  var WINDOW_MS = 15 * 60000;
+  var WINDOW_MS = 4 * 60 * 60000;   // 4 game-hours = 2 real minutes at 120x
   var OFFERS_PER_WINDOW = 16;
 
   function windowOf(t) { return Math.floor(t / WINDOW_MS); }
@@ -261,7 +261,8 @@ var Sim = (function () {
       openAt: open, rivalAt: rivalAt, rival: aiCarrier(seed ^ 0x6666)
     };
     /* Headline figure on the board: what the job pays the aircraft it is
-       sized for. Fly it with something else and `grossFor` adjusts. */
+       sized for. `board` overwrites this with what YOUR fleet would earn,
+       so the number on screen is the number you get. */
     o.pay = grossFor(o, want);
     return o;
   }
@@ -273,8 +274,21 @@ var Sim = (function () {
     return Math.round(o.dist * rate * (0.70 + 0.30 * o.load) * o.mult * o.urgency);
   }
 
+  /* The best aircraft we own that can actually reach `dist`. Whether it is
+     free right now is a separate matter the fleet view already shows; the
+     board answers "what is this worth to my airline". */
+  function bestFor(fleet, dist) {
+    var best = null;
+    for (var i = 0; fleet && i < fleet.length; i++) {
+      var ty = AC_BY_ID[fleet[i].type];
+      if (!ty || ty.range < dist) continue;
+      if (!best || ty.ratePerKm > best.ty.ratePerKm) best = { ty: ty, reg: fleet[i].id };
+    }
+    return best;
+  }
+
   /* The board = this window and the one before, minus anything taken. */
-  function board(t, claims) {
+  function board(t, claims, fleet) {
     var win = windowOf(t), out = [];
     for (var w = win - 1; w <= win; w++) {
       for (var i = 0; i < OFFERS_PER_WINDOW; i++) {
@@ -283,6 +297,9 @@ var Sim = (function () {
         if (claims[o.id]) { o.state = 'mine'; }
         else if (t > o.rivalAt) { o.state = 'gone'; }
         else { o.state = 'open'; }
+        var b = bestFor(fleet, o.dist);
+        if (b) { o.pay = grossFor(o, b.ty); o.pricedFor = b.ty.id; o.pricedReg = b.reg; }
+        else   { o.pricedFor = o.want.id; o.pricedReg = null; }
         out.push(o);
       }
     }
@@ -505,6 +522,7 @@ var Sim = (function () {
     gcPoint:gcPoint, gcDistance:gcDistance, bearing:bearing,
     AI_COUNT:AI_COUNT, aiState:aiState, aiCarrier:aiCarrier,
     board:board, windowOf:windowOf, congestion:congestion, pairKey:pairKey,
+    WINDOW_MS:WINDOW_MS, OFFERS_PER_WINDOW:OFFERS_PER_WINDOW,
     load:load, save:save, reset:reset, resolve:resolve,
     levelOf:levelOf, xpForLevel:xpForLevel, effect:effect, MAX_LEVEL:40,
     findAc:findAc, onFlight:onFlight, availableAircraft:availableAircraft,

@@ -37,9 +37,9 @@ var Store = (function () {
     settle: function () {
       var ev = Sim.resolve(S); Sim.save(S); return Promise.resolve(ev);
     },
-    board: function () { return Sim.board(Sim.now(), S.claims); },
+    board: function () { return Sim.board(Sim.now(), S.claims, S.fleet); },
     accept: function (offerId) {
-      var offers = Sim.board(Sim.now(), S.claims);
+      var offers = Sim.board(Sim.now(), S.claims, S.fleet);
       var o = offers.filter(function (x) { return x.id === offerId; })[0];
       if (!o) return Promise.reject(new Error('That slot has gone.'));
       var elig = Sim.availableAircraft(S, o).sort(function (a, b) {
@@ -166,7 +166,8 @@ var Store = (function () {
               dist: r.dist_km, cargo: r.cargo,
               want: AC_BY_ID[r.want_type], pay: r.pay / 100,
               state: r.mine ? 'mine' : (r.taken_by ? 'gone' : 'open'),
-              rival: r.taken_by || '', cong: 0, congDrop: 0, urgent: false
+              rival: r.taken_by || '', cong: 0, congDrop: 0, urgent: false,
+              pricedFor: r.priced_for, pricedReg: r.priced_reg
             };
           }).filter(function (r) { return r.A && r.B && r.want; });
         }).catch(function () {});

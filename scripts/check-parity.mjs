@@ -41,5 +41,17 @@ check('gc AMS-FCO (km, rounded)',
 for (const xp of [0, 969, 970, 5534, 20653, 300000]) {
   check(`level_of(${xp})`, Sim.levelOf(xp), sql(`select aerovia.level_of(${xp})`));
 }
+// 4. market + clock constants. Two shipped bugs came from these drifting:
+//    window_ms was in game-ms on one side and read as real time on the
+//    other, and turnaround() added GAME minutes to a REAL timestamp.
+check('time_scale', Sim.TIME_SCALE, sql('select aerovia.time_scale()'));
+check('window_ms', Sim.WINDOW_MS, sql('select aerovia.window_ms()'));
+check('offers_per_window', Sim.OFFERS_PER_WINDOW, sql('select aerovia.offers_per_window()'));
+// turnaround is a GAME-minute ladder; the server must return it as REAL time
+for (const [lvl, gameMin] of [[1, 45], [2, 35], [3, 28], [4, 22], [5, 18]]) {
+  check(`turnaround(${lvl}) real seconds`,
+    (gameMin * 60) / Sim.TIME_SCALE,
+    sql(`select extract(epoch from aerovia.turnaround(${lvl}))::numeric(12,4)::float8`));
+}
 console.log(fails ? `\n${fails} parity failure(s)` : '\nall parity checks passed');
 process.exit(fails ? 1 : 0);

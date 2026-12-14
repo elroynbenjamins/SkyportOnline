@@ -223,7 +223,7 @@ end $$;
 
 -- ---------- the market ----------
 create or replace function aerovia.window_ms() returns bigint
-  language sql immutable parallel safe as $$ select 900000::bigint $$;   -- 15 game-min
+  language sql immutable parallel safe as $$ select 14400000::bigint $$;  -- 4 game-hours = 2 real min at 120x
 
 create or replace function aerovia.offers_per_window() returns int
   language sql immutable parallel safe as $$ select 16 $$;
@@ -322,7 +322,9 @@ end $$;
 create or replace function aerovia.stands(p_level int) returns int
   language sql immutable as $$ select (array[2,4,7,12,20,32])[greatest(1,least(6,p_level))] $$;
 create or replace function aerovia.turnaround(p_level int) returns interval
-  language sql immutable as $$ select ((array[45,35,28,22,18])[greatest(1,least(5,p_level))] || ' minutes')::interval $$;
+  language sql stable as $$ select make_interval(secs =>
+    (array[45,35,28,22,18])[greatest(1,least(5,p_level))] * 60.0
+    / aerovia.time_scale()) $$;   -- ladder is GAME minutes; scale to real time
 create or replace function aerovia.scheduler_seats(p_level int) returns int
   language sql immutable as $$ select (array[0,1,2,4,8,12])[greatest(1,least(6,p_level))] $$;
 create or replace function aerovia.commission(p_level int) returns numeric
@@ -874,10 +876,12 @@ end $$;
 
 -- The slot board, generated on demand. Nothing is stored, so this is a
 -- read of a function, not of a table.
+drop function if exists public.aerovia_board();
 create or replace function public.aerovia_board()
 returns table (
   offer_id text, from_code text, to_code text, dist_km int,
-  cargo boolean, want_type text, pay bigint, taken_by text, mine boolean
+  cargo boolean, want_type text, pay bigint, taken_by text, mine boolean,
+  priced_for text, priced_reg text
 ) language plpgsql security definer set search_path = aerovia, public as $$
 declare
   a_id uuid := aerovia.my_airline();
@@ -885,18 +889,39 @@ declare
   b_cargo int;
 begin
   select level into b_cargo from aerovia.buildings where airline_id = a_id and building = 'cargo';
+
   return query
+  with offers as (
+    select o.*
+      from generate_series(cur - 1, cur) w,
+           generate_series(0, aerovia.offers_per_window() - 1) i,
+           lateral aerovia.offer(w, i) o
+     where o.open_ms <= aerovia.game_ms()
+  ),
+  -- The best aircraft the player OWNS that can reach. Pricing by the
+  -- offer's wanted type advertised money their fleet could not earn
+  -- (board said EUR 967.60, the flight paid EUR 462.76). Whether the
+  -- aircraft is free right now is a separate thing the UI already shows.
+  best as (
+    select o2.offer_id, ac.type_id, ac.reg,
+           row_number() over (partition by o2.offer_id
+                              order by t.rate_per_km desc, ac.free_at asc) as rn
+      from offers o2
+      join aerovia.aircraft ac on ac.airline_id = a_id
+      join aerovia.aircraft_types t on t.id = ac.type_id
+     where t.range_km >= o2.dist_km
+  )
   select o.offer_id, o.from_code, o.to_code, o.dist_km, o.cargo, o.want_type,
          aerovia.offer_pay(o.dist_km, o.load, o.urgency, o.want_type,
-                           o.want_type, o.cargo, coalesce(b_cargo, 1)),
+                           coalesce(b.type_id, o.want_type), o.cargo, coalesce(b_cargo, 1)),
          al.name,
-         (sc.airline_id = a_id)
-    from generate_series(cur - 1, cur) w,
-         generate_series(0, aerovia.offers_per_window() - 1) i,
-         lateral aerovia.offer(w, i) o
+         (sc.airline_id = a_id),
+         coalesce(b.type_id, o.want_type),
+         b.reg
+    from offers o
+    left join best b on b.offer_id = o.offer_id and b.rn = 1
     left join aerovia.slot_claims sc on sc.offer_id = o.offer_id
     left join aerovia.airlines  al on al.id = sc.airline_id
-   where o.open_ms <= aerovia.game_ms()
    order by o.open_ms desc;
 end $$;
 

@@ -4,6 +4,9 @@
 > preserved on the [`archive/godot-v1`](../../tree/archive/godot-v1) branch,
 > along with all 216 merged pull requests. Nothing was lost.
 
+**[Play it](https://elroynbenjamins.github.io/SkyportOnline/)** —
+no account needed, you are signed in anonymously on first visit.
+
 A multiplayer airline tycoon that runs in a browser. You start with one
 turboprop and €12,000, bid for flights on a board every player shares, and
 build a fleet, an airport and a cargo division.

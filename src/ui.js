@@ -338,8 +338,19 @@ var UI = (function () {
       var best = elig.sort(function (a, b) {
         return AC_BY_ID[b.type].ratePerKm - AC_BY_ID[a.type].ratePerKm;
       })[0];
-      var payNow = best ? Sim.flightPay(S, o, AC_BY_ID[best.type]) : o.pay;
-      var costNow = best ? Sim.flightCost(S, AC_BY_ID[best.type], o.dist) : 0;
+      /* Multiplayer: the server already priced this row against our fleet
+         and its figure is the one we will be paid, so show that. We must
+         not recompute it here -- a server row carries no load/urgency/
+         congestion, and multiplying by those undefineds yields NaN. */
+      var payNow, costNow;
+      if (Store.isRemote) {
+        var payTy = AC_BY_ID[best ? best.type : o.pricedFor];
+        payNow  = o.pay;
+        costNow = payTy ? Sim.flightCost(S, payTy, o.dist) : 0;
+      } else {
+        payNow  = best ? Sim.flightPay(S, o, AC_BY_ID[best.type]) : o.pay;
+        costNow = best ? Sim.flightCost(S, AC_BY_ID[best.type], o.dist) : 0;
+      }
       var chip = o.state === 'mine' ? '<span class="chip mine">Yours</span>'
                : o.state === 'gone' ? '<span class="chip gone">Taken</span>'
                : o.cong > 6 ? '<span class="chip hot">Crowded −' + o.congDrop + '%</span>'

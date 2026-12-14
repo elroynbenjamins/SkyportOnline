@@ -167,7 +167,11 @@ var Store = (function () {
               want: AC_BY_ID[r.want_type], pay: r.pay / 100,
               state: r.mine ? 'mine' : (r.taken_by ? 'gone' : 'open'),
               rival: r.taken_by || '', cong: 0, congDrop: 0, urgent: false,
-              pricedFor: r.priced_for, pricedReg: r.priced_reg
+              pricedFor: r.priced_for, pricedReg: r.priced_reg,
+              /* the server has no congestion model and prices load and
+                 urgency into `pay`; neutral values here keep grossFor()
+                 from seeing undefined if anything calls it on a server row */
+              load: 1, urgency: 1, mult: 1
             };
           }).filter(function (r) { return r.A && r.B && r.want; });
         }).catch(function () {});

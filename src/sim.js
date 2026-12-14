@@ -455,6 +455,9 @@ var Sim = (function () {
       var ty = AC_BY_ID[a.type];
       if (offer && ty.range < offer.dist) return false;
       if (offer && offer.cargo && ty.cargoT < 2) return false;
+      /* The server refuses freight without a cargo shed, so do not offer
+         an Accept button that is certain to come back as an error. */
+      if (offer && offer.cargo && (s.buildings.cargo || 1) < 2) return false;
       return true;
     });
   }

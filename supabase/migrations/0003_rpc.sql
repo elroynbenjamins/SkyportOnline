@@ -79,10 +79,10 @@ begin
 
   select * into ac from aerovia.aircraft where id = p_aircraft and airline_id = a_id for update;
   if ac is null then raise exception 'No such aircraft.' using errcode = '42501'; end if;
-  if ac.free_at > now() then raise exception 'That aircraft is busy.' using errcode = '55006'; end if;
+  if ac.free_at > now() then raise exception 'That aircraft is busy.' using errcode = 'P0001'; end if;
   if exists (select 1 from aerovia.flights
               where aircraft_id = ac.id and not settled) then
-    raise exception 'That aircraft is already flying.' using errcode = '55006';
+    raise exception 'That aircraft is already flying.' using errcode = 'P0001';
   end if;
 
   select * into ty from aerovia.aircraft_types where id = ac.type_id;
@@ -94,7 +94,7 @@ begin
   select level into b_cargo  from aerovia.buildings where airline_id = a_id and building = 'cargo';
   select level into b_hangar from aerovia.buildings where airline_id = a_id and building = 'hangar';
   if o.cargo and coalesce(b_cargo,1) < 2 then
-    raise exception 'Freight needs a cargo shed.' using errcode = '55006';
+    raise exception 'Freight needs a cargo shed.' using errcode = 'P0001';
   end if;
 
   v_pay  := aerovia.offer_pay(o.dist_km, o.load, o.urgency, o.want_type,
@@ -105,7 +105,7 @@ begin
   begin
     insert into aerovia.slot_claims (offer_id, airline_id) values (p_offer_id, a_id);
   exception when unique_violation then
-    raise exception 'Another carrier took that slot.' using errcode = '40001';
+    raise exception 'Another carrier took that slot.' using errcode = '23505';
   end;
 
   dur := ((o.dist_km::numeric / ty.speed_kmh) * 3600 + 1320) * interval '1 second'
@@ -181,14 +181,14 @@ begin
   select * into ty from aerovia.aircraft_types where id = p_type;
   if ty is null then raise exception 'Unknown aircraft type.' using errcode = '23503'; end if;
   if aerovia.level_of(al.xp) < ty.min_level then
-    raise exception 'Needs level %.', ty.min_level using errcode = '55006';
+    raise exception 'Needs level %.', ty.min_level using errcode = 'P0001';
   end if;
   select level into b_gates from aerovia.buildings where airline_id = a_id and building = 'gates';
   select count(*) into n from aerovia.aircraft where airline_id = a_id;
   if n >= aerovia.stands(coalesce(b_gates,1)) then
-    raise exception 'No free stand. Upgrade Gates.' using errcode = '55006';
+    raise exception 'No free stand. Upgrade Gates.' using errcode = 'P0001';
   end if;
-  if al.cash < ty.price then raise exception 'Not enough cash.' using errcode = '55006'; end if;
+  if al.cash < ty.price then raise exception 'Not enough cash.' using errcode = 'P0001'; end if;
 
   reg := 'WE' || al.next_reg;
   update aerovia.airlines
@@ -231,14 +231,14 @@ begin
 
   next_level := cur + 1;
   if next_level > array_length(costs, 1) then
-    raise exception 'Already at the top level.' using errcode = '55006';
+    raise exception 'Already at the top level.' using errcode = 'P0001';
   end if;
   v_cost := costs[next_level];
   v_gate := gates[next_level];
   if aerovia.level_of(al.xp) < v_gate then
-    raise exception 'Needs level %.', v_gate using errcode = '55006';
+    raise exception 'Needs level %.', v_gate using errcode = 'P0001';
   end if;
-  if al.cash < v_cost then raise exception 'Not enough cash.' using errcode = '55006'; end if;
+  if al.cash < v_cost then raise exception 'Not enough cash.' using errcode = 'P0001'; end if;
 
   update aerovia.airlines set cash = cash - v_cost where id = a_id;
   update aerovia.buildings set level = next_level

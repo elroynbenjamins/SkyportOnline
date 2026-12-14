@@ -152,7 +152,10 @@
 
 <!-- Leave AEROVIA_CONFIG commented out to play the single-player build.
      Fill it in (see .env.example) to run against your Supabase project. -->
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<!-- Supabase client, vendored from npm @supabase/supabase-js@2.45.4 rather than
+     loaded from a CDN: one less third party between a player and the game, and
+     it still works on networks that block jsdelivr. -->
+<script src="vendor/supabase.js"></script>
 <script>
   // Multiplayer. Comment this block out to play the single-player build,
   // which needs no server at all.

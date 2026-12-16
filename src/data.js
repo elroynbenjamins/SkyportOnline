@@ -58,7 +58,101 @@ const AIRPORTS = [
   ['MLA','Malta','MT',35.86,14.48,3],        ['BTS','Bratislava','SK',48.17,17.21,3],
   ['KSC','Kosice','SK',48.66,21.24,2],       ['LPL','Liverpool','UK',53.33,-2.85,3],
   ['NCL','Newcastle','UK',55.04,-1.69,3],    ['BFS','Belfast','UK',54.66,-6.22,3],
-  ['ORK','Cork','IE',51.84,-8.49,3],         ['SNN','Shannon','IE',52.70,-8.92,2]
+  ['ORK','Cork','IE',51.84,-8.49,3],         ['SNN','Shannon','IE',52.70,-8.92,2],
+
+  /* The rest of the world. Append only: an airport's position in this list
+     is its idx on the server, and the market is drawn by walking it. */
+  ['ATL','Atlanta','US',33.64,-84.43,9], ['JFK','New York','US',40.64,-73.78,10],
+  ['LAX','Los Angeles','US',33.94,-118.41,10], ['ORD','Chicago','US',41.98,-87.90,9],
+  ['DFW','Dallas','US',32.90,-97.04,8], ['DEN','Denver','US',39.86,-104.67,7],
+  ['SFO','San Francisco','US',37.62,-122.38,8], ['SEA','Seattle','US',47.45,-122.31,7],
+  ['MIA','Miami','US',25.79,-80.29,8], ['BOS','Boston','US',42.36,-71.01,7],
+  ['IAD','Washington','US',38.94,-77.46,7], ['PHL','Philadelphia','US',39.87,-75.24,5],
+  ['DTW','Detroit','US',42.21,-83.35,5], ['MSP','Minneapolis','US',44.88,-93.22,5],
+  ['IAH','Houston','US',29.98,-95.34,7], ['PHX','Phoenix','US',33.43,-112.01,6],
+  ['LAS','Las Vegas','US',36.08,-115.15,6], ['MCO','Orlando','US',28.43,-81.31,6],
+  ['CLT','Charlotte','US',35.21,-80.94,5], ['BNA','Nashville','US',36.12,-86.68,4],
+  ['MSY','New Orleans','US',29.99,-90.26,4], ['PDX','Portland','US',45.59,-122.60,4],
+  ['SLC','Salt Lake City','US',40.79,-111.98,4], ['MCI','Kansas City','US',39.30,-94.71,3],
+  ['ANC','Anchorage','US',61.17,-149.99,4], ['HNL','Honolulu','US',21.32,-157.92,5],
+  ['YYZ','Toronto','CA',43.68,-79.63,8], ['YUL','Montreal','CA',45.47,-73.74,6],
+  ['YVR','Vancouver','CA',49.19,-123.18,6], ['YYC','Calgary','CA',51.11,-114.02,4],
+  ['YOW','Ottawa','CA',45.32,-75.67,3], ['YWG','Winnipeg','CA',49.91,-97.24,3],
+  ['YHZ','Halifax','CA',44.88,-63.51,3], ['MEX','Mexico City','MX',19.44,-99.07,9],
+  ['GDL','Guadalajara','MX',20.52,-103.31,5], ['MTY','Monterrey','MX',25.78,-100.11,4],
+  ['CUN','Cancun','MX',21.04,-86.87,5], ['GUA','Guatemala City','GT',14.58,-90.53,3],
+  ['SJO','San Jose','CR',9.99,-84.21,3], ['PTY','Panama City','PA',9.07,-79.38,5],
+  ['HAV','Havana','CU',22.99,-82.41,4], ['SDQ','Santo Domingo','DO',18.43,-69.67,4],
+  ['SJU','San Juan','PR',18.44,-66.00,4], ['KIN','Kingston','JM',17.94,-76.79,3],
+  ['CUR','Willemstad','CW',12.19,-68.96,2], ['PBM','Paramaribo','SR',5.45,-55.19,2],
+  ['BOG','Bogota','CO',4.70,-74.15,7], ['MDE','Medellin','CO',6.16,-75.42,4],
+  ['CCS','Caracas','VE',10.60,-66.99,4], ['UIO','Quito','EC',-0.13,-78.36,4],
+  ['GYE','Guayaquil','EC',-2.16,-79.88,3], ['LIM','Lima','PE',-12.02,-77.11,6],
+  ['CUZ','Cusco','PE',-13.54,-71.94,3], ['VVI','Santa Cruz','BO',-17.64,-63.14,3],
+  ['SCL','Santiago','CL',-33.39,-70.79,6], ['EZE','Buenos Aires','AR',-34.82,-58.54,7],
+  ['COR','Cordoba','AR',-31.32,-64.21,3], ['MVD','Montevideo','UY',-34.84,-56.03,3],
+  ['ASU','Asuncion','PY',-25.24,-57.52,3], ['GRU','Sao Paulo','BR',-23.43,-46.47,9],
+  ['GIG','Rio de Janeiro','BR',-22.81,-43.25,7], ['BSB','Brasilia','BR',-15.87,-47.92,5],
+  ['SSA','Salvador','BR',-12.91,-38.32,4], ['REC','Recife','BR',-8.13,-34.92,4],
+  ['MAO','Manaus','BR',-3.04,-60.05,3], ['POA','Porto Alegre','BR',-29.99,-51.17,4],
+  ['CMN','Casablanca','MA',33.37,-7.59,5], ['RAK','Marrakesh','MA',31.61,-8.04,4],
+  ['ALG','Algiers','DZ',36.69,3.22,5], ['TUN','Tunis','TN',36.85,10.23,4],
+  ['CAI','Cairo','EG',30.12,31.41,8], ['LPA','Las Palmas','ES',27.93,-15.39,4],
+  ['DSS','Dakar','SN',14.67,-17.07,4], ['ACC','Accra','GH',5.61,-0.17,4],
+  ['ABJ','Abidjan','CI',5.26,-3.93,4], ['LOS','Lagos','NG',6.58,3.32,7],
+  ['ABV','Abuja','NG',9.01,7.26,4], ['ADD','Addis Ababa','ET',8.98,38.80,6],
+  ['NBO','Nairobi','KE',-1.32,36.93,6], ['EBB','Entebbe','UG',0.04,32.44,3],
+  ['KGL','Kigali','RW',-1.97,30.14,3], ['DAR','Dar es Salaam','TZ',-6.88,39.20,4],
+  ['FIH','Kinshasa','CD',-4.39,15.44,5], ['LAD','Luanda','AO',-8.86,13.23,4],
+  ['LUN','Lusaka','ZM',-15.33,28.45,3], ['HRE','Harare','ZW',-17.93,31.09,3],
+  ['JNB','Johannesburg','ZA',-26.13,28.24,8], ['CPT','Cape Town','ZA',-33.97,18.60,6],
+  ['DUR','Durban','ZA',-29.61,31.12,4], ['WDH','Windhoek','NA',-22.48,17.47,2],
+  ['TNR','Antananarivo','MG',-18.80,47.48,3], ['MRU','Mauritius','MU',-20.43,57.68,3],
+  ['TLV','Tel Aviv','IL',32.01,34.89,6], ['AMM','Amman','JO',31.72,35.99,4],
+  ['BEY','Beirut','LB',33.82,35.49,4], ['LCA','Larnaca','CY',34.88,33.62,3],
+  ['AYT','Antalya','TR',36.90,30.79,5], ['BGW','Baghdad','IQ',33.26,44.23,4],
+  ['IKA','Tehran','IR',35.42,51.15,7], ['TBS','Tbilisi','GE',41.67,44.95,4],
+  ['EVN','Yerevan','AM',40.15,44.40,3], ['GYD','Baku','AZ',40.47,50.05,4],
+  ['DXB','Dubai','AE',25.25,55.36,10], ['AUH','Abu Dhabi','AE',24.43,54.65,6],
+  ['DOH','Doha','QA',25.27,51.61,7], ['KWI','Kuwait City','KW',29.23,47.97,4],
+  ['RUH','Riyadh','SA',24.96,46.70,6], ['JED','Jeddah','SA',21.68,39.16,6],
+  ['MCT','Muscat','OM',23.59,58.28,4], ['ALA','Almaty','KZ',43.35,77.04,4],
+  ['NQZ','Astana','KZ',51.02,71.47,3], ['TAS','Tashkent','UZ',41.26,69.28,4],
+  ['SVX','Yekaterinburg','RU',56.74,60.80,4], ['OVB','Novosibirsk','RU',55.01,82.65,4],
+  ['VVO','Vladivostok','RU',43.40,132.15,3], ['KHI','Karachi','PK',24.91,67.16,7],
+  ['LHE','Lahore','PK',31.52,74.40,5], ['ISB','Islamabad','PK',33.55,72.83,4],
+  ['DEL','Delhi','IN',28.56,77.10,10], ['BOM','Mumbai','IN',19.09,72.87,9],
+  ['BLR','Bengaluru','IN',13.20,77.71,7], ['MAA','Chennai','IN',12.99,80.17,6],
+  ['HYD','Hyderabad','IN',17.24,78.43,6], ['CCU','Kolkata','IN',22.65,88.45,6],
+  ['CMB','Colombo','LK',7.18,79.88,4], ['KTM','Kathmandu','NP',27.70,85.36,3],
+  ['DAC','Dhaka','BD',23.84,90.40,6], ['MLE','Male','MV',4.19,73.53,2],
+  ['PEK','Beijing','CN',40.08,116.58,10], ['PVG','Shanghai','CN',31.14,121.81,10],
+  ['CAN','Guangzhou','CN',23.39,113.30,9], ['CTU','Chengdu','CN',30.58,103.95,7],
+  ['XIY',"Xi'an",'CN',34.45,108.75,5], ['WUH','Wuhan','CN',30.78,114.21,5],
+  ['KMG','Kunming','CN',25.10,102.93,5], ['URC','Urumqi','CN',43.91,87.47,3],
+  ['HKG','Hong Kong','HK',22.31,113.91,9], ['TPE','Taipei','TW',25.08,121.23,7],
+  ['ICN','Seoul','KR',37.46,126.44,9], ['PUS','Busan','KR',35.18,128.94,5],
+  ['HND','Tokyo','JP',35.55,139.78,10], ['KIX','Osaka','JP',34.43,135.24,8],
+  ['FUK','Fukuoka','JP',33.59,130.45,5], ['CTS','Sapporo','JP',42.78,141.69,5],
+  ['OKA','Okinawa','JP',26.20,127.65,3], ['NGO','Nagoya','JP',34.86,136.81,5],
+  ['UBN','Ulaanbaatar','MN',47.65,106.82,2], ['BKK','Bangkok','TH',13.69,100.75,9],
+  ['HKT','Phuket','TH',8.11,98.32,4], ['CNX','Chiang Mai','TH',18.77,98.96,3],
+  ['SGN','Ho Chi Minh City','VN',10.82,106.65,7], ['HAN','Hanoi','VN',21.22,105.81,6],
+  ['DAD','Da Nang','VN',16.04,108.20,3], ['PNH','Phnom Penh','KH',11.55,104.84,3],
+  ['VTE','Vientiane','LA',17.99,102.56,2], ['RGN','Yangon','MM',16.91,96.13,4],
+  ['KUL','Kuala Lumpur','MY',2.75,101.71,7], ['PEN','Penang','MY',5.30,100.28,3],
+  ['BKI','Kota Kinabalu','MY',5.94,116.05,3], ['SIN','Singapore','SG',1.36,103.99,9],
+  ['CGK','Jakarta','ID',-6.13,106.66,9], ['DPS','Bali','ID',-8.75,115.17,5],
+  ['SUB','Surabaya','ID',-7.38,112.79,4], ['UPG','Makassar','ID',-5.06,119.55,3],
+  ['MNL','Manila','PH',14.51,121.02,8], ['CEB','Cebu','PH',10.31,123.98,4],
+  ['SYD','Sydney','AU',-33.95,151.18,8], ['MEL','Melbourne','AU',-37.67,144.84,7],
+  ['BNE','Brisbane','AU',-27.38,153.12,5], ['PER','Perth','AU',-31.94,115.97,5],
+  ['ADL','Adelaide','AU',-34.95,138.53,4], ['CNS','Cairns','AU',-16.89,145.76,3],
+  ['DRW','Darwin','AU',-12.41,130.88,3], ['CBR','Canberra','AU',-35.31,149.19,3],
+  ['HBA','Hobart','AU',-42.84,147.51,2], ['AKL','Auckland','NZ',-37.01,174.79,5],
+  ['WLG','Wellington','NZ',-41.33,174.81,3], ['CHC','Christchurch','NZ',-43.49,172.53,3],
+  ['NAN','Nadi','FJ',-17.76,177.44,2], ['POM','Port Moresby','PG',-9.44,147.22,2],
+  ['PPT','Papeete','PF',-17.55,-149.61,2]
 ].map(function(a){
   return { code:a[0], city:a[1], cc:a[2], lat:a[3], lon:a[4], w:a[5] };
 });
@@ -69,14 +163,15 @@ AIRPORTS.forEach(function(a, i){ a.idx = i; AIRPORT_BY_CODE[a.code] = a; });
 /* Aircraft. ratePerKm is gross revenue per km at full load.
    burnPerKm is direct operating cost per km. */
 const AIRCRAFT = [
-  { id:'do228', name:'Dornier 228',  cls:'Turboprop',  seats:18,  cargoT:2.3,  speed:380, range:1100, price:    45000, ratePerKm: 2.20, burnPerKm:0.55, fee:  90, minLevel:1 },
-  { id:'at72',  name:'ATR 72-600',   cls:'Turboprop',  seats:70,  cargoT:7.5,  speed:510, range:1500, price:   190000, ratePerKm: 4.60, burnPerKm:1.15, fee: 240, minLevel:3 },
-  { id:'dh8f',  name:'Dash 8-400F',  cls:'Freighter',  seats:0,   cargoT:9.0,  speed:560, range:1800, price:   260000, ratePerKm: 5.20, burnPerKm:1.30, fee: 270, minLevel:4 },
-  { id:'e190',  name:'Embraer E190', cls:'Regional',   seats:100, cargoT:3.0,  speed:820, range:3300, price:   850000, ratePerKm: 8.40, burnPerKm:2.10, fee: 520, minLevel:6 },
-  { id:'a20n',  name:'A320neo',      cls:'Narrowbody', seats:180, cargoT:4.5,  speed:830, range:6300, price:  3200000, ratePerKm:13.50, burnPerKm:3.40, fee: 900, minLevel:9 },
-  { id:'b75f',  name:'B757-200F',    cls:'Freighter',  seats:0,   cargoT:32.0, speed:850, range:5800, price:  2400000, ratePerKm:12.00, burnPerKm:3.10, fee: 850, minLevel:11 },
-  { id:'a333',  name:'A330-300',     cls:'Widebody',   seats:290, cargoT:15.0, speed:870, range:11000,price:  7500000, ratePerKm:21.00, burnPerKm:5.60, fee:1700, minLevel:14 }
+  { id:'do228', name:'Dornier 228',  cls:'Turboprop',  seats:18,  cargoT:2.3,  speed:380, range:1400, price:  150000, ratePerKm:11.0, burnPerKm:4.2, fee: 260, minLevel:1 },
+  { id:'at72',  name:'ATR 72-600',   cls:'Turboprop',  seats:70,  cargoT:7.5,  speed:510, range:1500, price:  480000, ratePerKm:24.0, burnPerKm:9.5, fee: 650, minLevel:3 },
+  { id:'dh8f',  name:'Dash 8-400F',  cls:'Freighter',  seats:0,   cargoT:9.0,  speed:560, range:1800, price:  560000, ratePerKm:26.0, burnPerKm:10.0, fee: 700, minLevel:4 },
+  { id:'e190',  name:'Embraer E190', cls:'Regional',   seats:100, cargoT:3.0,  speed:820, range:3300, price: 1600000, ratePerKm:34.0, burnPerKm:14.5, fee:1300, minLevel:6 },
+  { id:'a20n',  name:'A320neo',      cls:'Narrowbody', seats:180, cargoT:4.5,  speed:830, range:6300, price: 4200000, ratePerKm:46.0, burnPerKm:19.0, fee:2400, minLevel:9 },
+  { id:'b75f',  name:'B757-200F',    cls:'Freighter',  seats:0,   cargoT:32.0, speed:850, range:5800, price: 4000000, ratePerKm:48.0, burnPerKm:20.0, fee:2400, minLevel:11 },
+  { id:'a333',  name:'A330-300',     cls:'Widebody',   seats:290, cargoT:15.0, speed:870, range:11000,price: 9500000, ratePerKm:72.0, burnPerKm:31.0, fee:4600, minLevel:14 }
 ];
+const START_CASH = 100000;                 // euros; aerovia.start_cash() holds the same in cents
 const AC_BY_ID = {}; AIRCRAFT.forEach(function(a){ AC_BY_ID[a.id] = a; });
 
 /* Buildings at your home airport. Each level: cost, player level gate, effect. */
@@ -84,47 +179,156 @@ const BUILDINGS = [
   { id:'office', name:'Office', blurb:'Home of your schedulers. They find flights for your aircraft on their own, even while you are offline.',
     levels:[
       { cost:0,        gate:1,  label:'No scheduler — you plan every flight yourself' },
-      { cost:38000,    gate:5,  label:'1 scheduler seat, 15% commission' },
-      { cost:260000,   gate:8,  label:'2 scheduler seats, 12% commission' },
-      { cost:900000,  gate:11, label:'4 scheduler seats, 10% commission' },
-      { cost:2800000,  gate:14, label:'8 scheduler seats, 8% commission' },
-      { cost:3000000, gate:17, label:'12 scheduler seats, 7% commission' }
+      { cost:120000,   gate:5,  label:'1 scheduler seat, 20% commission' },
+      { cost:520000,   gate:8,  label:'3 scheduler seats, 16% commission' },
+      { cost:1700000,  gate:11, label:'5 scheduler seats, 13% commission' },
+      { cost:4600000,  gate:14, label:'8 scheduler seats, 10% commission' },
+      { cost:9800000,  gate:17, label:'12 scheduler seats, 8% commission' }
     ]},
   { id:'gates', name:'Gates', blurb:'Stands on your apron. One aircraft needs one stand to be based here.',
     levels:[
       { cost:0,        gate:1,  label:'2 stands' },
-      { cost:26000,    gate:2,  label:'4 stands' },
-      { cost:150000,   gate:5,  label:'7 stands' },
-      { cost:620000,  gate:8,  label:'12 stands' },
-      { cost:760000,  gate:12, label:'20 stands' },
-      { cost:6400000, gate:16, label:'32 stands' }
+      { cost:60000,    gate:2,  label:'4 stands' },
+      { cost:320000,   gate:5,  label:'7 stands' },
+      { cost:1100000,  gate:8,  label:'12 stands' },
+      { cost:3200000,  gate:12, label:'20 stands' },
+      { cost:8500000,  gate:16, label:'32 stands' }
     ]},
   { id:'hangar', name:'Hangar', blurb:'Line maintenance. A deeper hangar cuts the turnaround between flights.',
     levels:[
       { cost:0,        gate:1,  label:'Turnaround 45 min' },
-      { cost:34000,    gate:3,  label:'Turnaround 35 min' },
-      { cost:190000,   gate:6,  label:'Turnaround 28 min' },
-      { cost:2100000,  gate:9,  label:'Turnaround 22 min' },
-      { cost:2400000,  gate:13, label:'Turnaround 18 min' }
+      { cost:75000,    gate:3,  label:'Turnaround 35 min' },
+      { cost:380000,   gate:6,  label:'Turnaround 28 min' },
+      { cost:1400000,  gate:9,  label:'Turnaround 22 min' },
+      { cost:4200000,  gate:13, label:'Turnaround 18 min' }
     ]},
   { id:'fuel', name:'Fuel farm', blurb:'Buy jet fuel in bulk and hold it. Cuts the fuel share of every flight you operate.',
     levels:[
       { cost:0,        gate:1,  label:'Fuel at market price' },
-      { cost:70000,    gate:2,  label:'Fuel cost −4%' },
-      { cost:170000,   gate:5,  label:'Fuel cost −8%' },
-      { cost:240000,  gate:9,  label:'Fuel cost −13%' },
-      { cost:2500000,  gate:13, label:'Fuel cost −18%' }
+      { cost:65000,    gate:2,  label:'Fuel cost −4%' },
+      { cost:340000,   gate:5,  label:'Fuel cost −8%' },
+      { cost:1300000,  gate:9,  label:'Fuel cost −13%' },
+      { cost:4000000,  gate:13, label:'Fuel cost −18%' }
     ]},
   { id:'cargo', name:'Cargo shed', blurb:'Handling and bonded storage. Unlocks freight slots and raises what cargo pays you.',
     levels:[
       { cost:0,        gate:1,  label:'No freight handling' },
-      { cost:42000,   gate:4,  label:'Freight slots, cargo pay +5%' },
-      { cost:700000,   gate:7,  label:'Cargo pay +11%' },
-      { cost:950000,  gate:10, label:'Cargo pay +18%' },
-      { cost:3000000,  gate:14, label:'Cargo pay +26%' }
+      { cost:90000,    gate:4,  label:'Freight slots, cargo pay +5%' },
+      { cost:450000,   gate:7,  label:'Cargo pay +11%' },
+      { cost:1600000,  gate:10, label:'Cargo pay +18%' },
+      { cost:4800000,  gate:14, label:'Cargo pay +26%' }
     ]}
 ];
 const BLD_BY_ID = {}; BUILDINGS.forEach(function(b){ BLD_BY_ID[b.id] = b; });
+
+/* Six empty lots across the road. The price depends on how many you own
+   already, not on which one you pick. */
+const LAND_PRICES = [
+  { cost:20000,   gate:2 },
+  { cost:60000,   gate:4 },
+  { cost:180000,  gate:7 },
+  { cost:500000,  gate:10 },
+  { cost:1400000, gate:13 },
+  { cost:3500000, gate:17 }
+];
+/* What can stand on them: one of each, and more kinds than there are lots.
+   fx is what each level does, read by lotFx() in sim.js and mirrored in
+   0010_lots.sql. */
+const LOT_BUILDINGS = [
+  { id:'solar', name:'Solar field', blurb:'Power for lights and ground equipment. Cuts the fixed fee you pay on every flight.', fx:[.25,.45,.65],
+    levels:[
+      { cost:35000,   gate:2,  label:'Flight fees −25%' },
+      { cost:160000,  gate:6,  label:'Flight fees −45%' },
+      { cost:520000,  gate:10, label:'Flight fees −65%' }
+    ]},
+  { id:'mail', name:'Air mail office', blurb:'Letters and parcels travel along in the hold of your passenger flights.', fx:[250,600,1200],
+    levels:[
+      { cost:60000,   gate:3,  label:'€250 extra for every passenger flight' },
+      { cost:240000,  gate:7,  label:'€600 extra for every passenger flight' },
+      { cost:800000,  gate:11, label:'€1,200 extra for every passenger flight' }
+    ]},
+  { id:'shops', name:'Shops and cafés', blurb:'Travellers spend money while they wait. Pays on passenger flights from or to your home airport.', fx:[.08,.14,.20],
+    levels:[
+      { cost:80000,   gate:4,  label:'Passenger flights from or to home pay +8%' },
+      { cost:320000,  gate:8,  label:'Passenger flights from or to home pay +14%' },
+      { cost:1100000, gate:12, label:'Passenger flights from or to home pay +20%' }
+    ]},
+  { id:'school', name:'Flight academy', blurb:'Your crews train at home, so your airline learns more from every flight.', fx:[.10,.20,.30],
+    levels:[
+      { cost:70000,   gate:5,  label:'+10% XP from every flight' },
+      { cost:280000,  gate:9,  label:'+20% XP from every flight' },
+      { cost:900000,  gate:13, label:'+30% XP from every flight' }
+    ]},
+  { id:'weather', name:'Weather station', blurb:'Your own forecasts find the best winds, so your aircraft get there sooner.', fx:[.04,.07,.10],
+    levels:[
+      { cost:110000,  gate:6,  label:'Flying takes 4% less time' },
+      { cost:420000,  gate:10, label:'Flying takes 7% less time' },
+      { cost:1400000, gate:14, label:'Flying takes 10% less time' }
+    ]},
+  { id:'hotel', name:'Airport hotel', blurb:'Earns money around the clock, even while you are away. Come by to collect it: the safe holds 8 hours.', fx:[8000,20000,45000],
+    levels:[
+      { cost:150000,  gate:7,  label:'€8,000 an hour' },
+      { cost:560000,  gate:11, label:'€20,000 an hour' },
+      { cost:1700000, gate:15, label:'€45,000 an hour' }
+    ]},
+  { id:'cold', name:'Cold store', blurb:'Fish, flowers and medicine stay fresh. Pays on freight flights from or to your home airport.', fx:[.10,.18,.26],
+    levels:[
+      { cost:130000,  gate:8,  label:'Freight from or to home pays +10%' },
+      { cost:480000,  gate:12, label:'Freight from or to home pays +18%' },
+      { cost:1500000, gate:16, label:'Freight from or to home pays +26%' }
+    ]},
+  { id:'rail', name:'Train station', blurb:'Travellers from the whole region can reach you, so your aircraft leave fuller everywhere.', fx:[.04,.07,.11],
+    levels:[
+      { cost:400000,  gate:12, label:'All passenger flights pay +4%' },
+      { cost:1300000, gate:16, label:'All passenger flights pay +7%' },
+      { cost:3500000, gate:20, label:'All passenger flights pay +11%' }
+    ]}
+];
+const LOT_BY_ID = {}; LOT_BUILDINGS.forEach(function(b){ LOT_BY_ID[b.id] = b; });
+const HOTEL_HOURS = 8;                                  // real hours the safe holds
+
+/* Contracts: fly one route a number of times before a deadline. Clients
+   trust you more with every one you finish, and then offer bigger ones.
+   need and rep are reputation points, hours are real, extra is on top of
+   the pay of every flight and bonus is a share of the whole contract.
+   Mirrored in 0011_contracts.sql. */
+const CONTRACT_GATE = 4, CONTRACT_MAX = 2;
+const CONTRACT_TIERS = [
+  { name:'Bronze',   need:0,  legs:4,  hours:3,  extra:.10, bonus:.15, rep:2 },
+  { name:'Silver',   need:2,  legs:6,  hours:6,  extra:.15, bonus:.20, rep:3 },
+  { name:'Gold',     need:8,  legs:10, hours:12, extra:.20, bonus:.25, rep:4 },
+  { name:'Platinum', need:20, legs:16, hours:24, extra:.25, bonus:.35, rep:5 }
+];
+const CLIENTS = [
+  { name:'Fjordlink',        what:'Commuters and crews' },
+  { name:'Meridian Travel',  what:'Business trips' },
+  { name:'Casa Sol',         what:'Holidaymakers' },
+  { name:'Kestrel Express',  what:'Parcels and freight', cargo:true },
+  { name:'Silk & Sail',      what:'Tours and cruises' }
+];
+
+/* Computer airlines: they fill the world while there are few players. Online,
+   one leaves for every active player, from the end of this list, until
+   NPC_MIN are left; so the first twelve are spread over the world.
+   Mirrored in 0012_computer_airlines.sql. */
+const NPC_MIN = 12;
+const NPCS = [
+  ['Tulpen Air','AMS'], ['Harborline','JFK'], ['Azulejo Air','LIS'], ['Kirin Wings','KIX'],
+  ['Savanna Hopper','NBO'], ['Pampero Air','EZE'], ['Dune Falcon','DXB'], ['Monsoon Lines','BOM'],
+  ['Wattle Air','SYD'], ['Polder & Peak','ZRH'], ['Lagoon Express','SIN'], ['Nordlys Fly','OSL'],
+  ['Rivet Air','MAN'], ['Cactus Jet','PHX'], ['Paprika Air','BUD'], ['Little Comet','BER'],
+  ['Baobab Air','DSS'], ['Maple Hop','YYZ'], ['Tramontana','BCN'], ['Jade Heron','HKG'],
+  ['Copper Kite','SCL'], ['Bosphorus Blue','IST'], ['Kiwi Parcel','AKL'], ['Amber Coast Air','GDN'],
+  ['Olive Branch Air','ATH'], ['Mile High Freight','DEN'], ['Breizh Wings','NTE'], ['Saffron Sky','DEL'],
+  ['Samba Cargo','GRU'], ['Lighthouse Air','EDI'], ['Table Bay Air','CPT'], ['Rotor & Sons','DUS'],
+  ['Gulf Pearl Air','DOH'], ['Pierogi Jet','KRK'], ['Bayou Air','MSY'], ['Cherry Blossom Air','HND'],
+  ['Vesuvio Voli','NAP'], ['Geyser Air','KEF'], ['Mangrove Air','BKK'], ['Alpenglow','INN'],
+  ['Atlas Runner','CMN'], ['Lone Pine Air','SEA'], ['Danube Dash','VIE'], ['Cenote Air','CUN'],
+  ['Baltic Post','RIX'], ['Outback Parcel','PER'], ['Petit Nuage','LYS'], ['Han River Air','ICN'],
+  ['Emerald Post','DUB'], ['Mariachi Jet','MEX'], ['Sauna Air','HEL'], ['Rift Valley Cargo','ADD'],
+  ['Carpathian Air','CLJ'], ['Condor & Co','BOG'], ['Adriatica Jet','SPU'], ['Lucky Panda Air','CTU'],
+  ['Brunel Air','BHX'], ['Sunset Strip Air','LAX'], ['Smorrebrod Air','CPH'], ['Zeppelin Freight','HAM']
+];
 
 /* Name parts for computer-run carriers. */
 const CARRIER_A = ['Nord','Mer','Alta','Vela','Cir','Bal','Hal','Sor','Tram','Kest','Lind','Oriel','Pel','Varn','Astra','Juno','Corv','Dal','Fen','Ryk','Sval','Tyr','Mistral','Civet','Hálo','Brann','Skov','Ulven','Granit','Perla'];

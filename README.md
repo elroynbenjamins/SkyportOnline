@@ -8,8 +8,8 @@
 no account needed, you are signed in anonymously on first visit.
 
 A multiplayer airline tycoon that runs in a browser. You start with one
-turboprop and €12,000, bid for flights on a board every player shares, and
-build a fleet, an airport and a cargo division.
+turboprop and €100,000, take jobs posted near wherever your aircraft are,
+racing every other player for them, and build a fleet, an airport and a cargo division.
 
 It is also a worked example of one idea:
 
@@ -87,7 +87,18 @@ src/sim.js    the world: clock, hashing, great-circle maths, background
               traffic, market generation. Pure, no I/O
 src/net.js    data layer. LocalStore (localStorage) or SupabaseStore,
               behind one interface
-src/ui.js     canvas map renderer and the four views
+src/land.js   GENERATED coastlines (Natural Earth, public domain) by
+              scripts/gen-land.mjs
+src/world.js  the world map: projection, pan and zoom, land, city lights
+src/field.js  the home airport in 3D. Every building and aircraft is built
+              from code and drawn with WebGL 2; no image or model files
+src/start.js  first run: name an airline, pick its city on the map
+src/prefs.js  this player's settings, units, sounds, play time
+src/accounts.js statistics, logbook and the ranking
+src/contracts.js the contracts screen
+src/settings.js the settings screen, with backup and restore
+src/drop.js     the drop-down menu, in place of the browser’s own
+src/ui.js     map, jobs, fleet and airport
 supabase/migrations/
   0001_schema.sql      tables
   0002_world.sql       the world generator, in SQL
@@ -95,6 +106,12 @@ supabase/migrations/
   0004_rls.sql         row level security
   0005_seed.sql        GENERATED — do not edit
   0006_public_api.sql  the API the browser talks to
+  0007                 catch-up for databases created earlier
+  0008_whole_world.sql every continent, and jobs posted per airport
+  0009_follow_up.sql   next flights, the 60× clock, and every price
+  0010_lots.sql        land across the road, and what is built on it
+  0011_contracts.sql   contracts with a deadline, and reputation per client
+  0012_computer_airlines.sql  computer airlines that take jobs while players are few
 ```
 
 ## The three things worth stealing
@@ -109,8 +126,8 @@ the entire offline-progression feature.
 **2. Background traffic is generated, not stored.**
 Aircraft `#i` is derived from a seeded hash of `i` — carrier, livery, route
 chain and schedule all fall out of the seed. Leg `k` runs from
-`city(hash(i,k))` to `city(hash(i,k+1))`, so each leg's destination is the
-next leg's origin with nothing written down. 1,800 aircraft, zero rows,
+`city(hash(i,k))` to `city(hash(i,k+1))`, both within range of its base, so each leg's destination is the
+next leg's origin with nothing written down. 2,000-odd aircraft, zero rows,
 zero writes, and every client renders the same sky.
 
 Real players come from the `aerovia_live_traffic` view and carry the same
@@ -118,7 +135,9 @@ two timestamps, so the renderer cannot tell a real carrier from a derived
 one.
 
 **3. The market is generated, and only claims are stored.**
-Offers come from the window number, so the board needs no table. A claim is
+Every airport posts its own jobs, worked out from the window number and the
+airport, so the board needs no table. An aircraft takes what is posted where it
+stands, or flies empty to a pick-up up to 500 km away at its own cost. A claim is
 one row whose **primary key is the offer id** — which is what makes "first
 to accept gets the slot" correct under real concurrency. Two carriers
 racing: one `INSERT` wins, the other gets `unique_violation` and is told the
@@ -144,24 +163,31 @@ and stale-offer replays are all refused.
 
 ## Balance
 
-Tuned so a ten-minute session reaches roughly level 5 and three or four
-aircraft. Game time runs at **120×** real time, so a 90-minute flight takes
-about 45 seconds to watch. Offline catch-up is capped at 48 game-hours.
+A first airline has €100,000 and one aircraft; played actively, the second
+aircraft comes after about 30 to 45 minutes. Game time runs at **60×** real time, so a 90-minute flight takes
+about 90 seconds to watch. Offline catch-up is capped at 48 game-hours.
 
 The knobs are `TIME_SCALE` in `src/sim.js` (and
-`aerovia.time_scale()` in SQL — change both, the parity test will tell you
-if you forget), the `AIRCRAFT` table in `src/data.js`, and the cost arrays
-in `aerovia.upgrade_building`.
+`aerovia.time_scale()` in SQL), and `START_CASH`, `AIRCRAFT` and `BUILDINGS`
+in `src/data.js` (mirrored in `0009_follow_up.sql`), plus `LAND_PRICES` and
+`LOT_BUILDINGS` (mirrored in `0010_lots.sql`). Change both sides; the
+parity test compares every one of them.
 
 ## Status
 
 The single-player build is complete and playable. The Supabase backend is
-complete and tested against PostgreSQL 16, but has not yet been run against
-a live Supabase project — the anonymous-auth path and PostgREST wrappers
-are the parts most likely to need a fix on first contact.
+complete, tested against PostgreSQL, and played as a guest on a live Supabase
+project: founding, jobs, follow-up flights, lots and the ranking. Contracts
+(`0011`) have so far only run on a local copy of the database.
 
-Not built: alliances, tenders, rail and the 3D depot. The real-time
-leaderboard view exists but has no screen yet.
+The ranking of all airlines is under Accounts.
+
+Sixty computer airlines (`NPCS` in `src/data.js`) keep the world from looking
+empty: home cities, aircraft on the map, a place in the ranking, and jobs they
+take first. Online, one leaves for every airline played in the last 14 days,
+until twelve are left (`aerovia.npc_count()`). The game does not label them.
+
+Not built: alliances, bidding on contracts, daily goals and rail.
 
 ## Licence
 

@@ -21,7 +21,7 @@ Consequences, none of which are extra work:
 | Want                              | How it falls out                              |
 |-----------------------------------|-----------------------------------------------|
 | Aircraft fly while you are offline| Nothing was running; the row already said when it lands |
-| 1,800 aircraft on screen          | They are a function, not rows                 |
+| 2,000 aircraft on screen          | They are a function, not rows                 |
 | Every client agrees               | Same function, same clock                     |
 | Scrub time to debug               | Pass a different `t`                          |
 | Cheap writes                      | One row per flight, not one per tick          |
@@ -80,18 +80,29 @@ itself, then checks:
 
 - the window is current or the one before (no replaying old offers)
 - the offer has actually been posted yet
-- the aircraft is yours, free, and not already flying
-- the aircraft has the range, and a cargo job needs a cargo shed
+- the aircraft is yours and has no next flight booked yet
+- it can leave before the job closes: now, or once it has landed and turned
+  round (a follow-up is an ordinary `flights` row with a later `depart_at`,
+  so nothing has to run to set it off)
+- the aircraft has the range, and a cargo job needs a cargo shed and an
+  aircraft that carries freight, a passenger job one with seats
+- the aircraft stands at the pick-up or within 500 km of it; the empty leg
+  adds time and cost, and is worked out from where the server last put it
 
 Clients hold no write grants at all. Reads are filtered by row level
 security; writes exist only as `SECURITY DEFINER` functions.
 
 ## Known rough edges
 
-- `pick_airport` walks the airport table per call. Fine at ~105 airports;
+- `pick_airport` walks the airport table per call. Fine at ~290 airports;
   it would want a cumulative-weight index at thousands.
-- The scheduler catch-up loop in `settle()` is capped at 48 game-hours and
-  approximates which jobs an offline scheduler would have taken, rather
-  than replaying the exact board it would have seen.
-- `aerovia_board()` regenerates both live windows on every call. It is
-  cheap, but a busy server would cache it per window in memory.
+- Schedulers exist only in the single-player catch-up (`resolve()` in
+  `sim.js`), and only for flights that fit in the time you were away. The
+  server's `settle()` has none yet, so online the office does nothing.
+- `aerovia_board(radius)` regenerates both live windows for every airport
+  near your aircraft on every call. `aerovia.near` holds each airport's 60
+  nearest so that stays in the tens of milliseconds; it has to be rebuilt
+  (rerun `0008`) whenever airports are added, or the two boards drift.
+- The first four jobs an airport posts are always short hops, three
+  with passengers and one sometimes freight, so no aircraft can land somewhere and never find work again. Cities with
+  fewer than two airports in reach of a first aircraft cannot be a start.

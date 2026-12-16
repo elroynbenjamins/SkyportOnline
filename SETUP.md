@@ -82,7 +82,7 @@ appear not to be signed in at all.
 npm run dev     # http://localhost:5173
 ```
 
-First load founds you an airline, gives you a Dornier 228 and €12,000, and
+First load founds you an airline, gives you a Dornier 228 and €100,000, and
 puts you on the shared board. Open it in a second browser profile to watch
 two carriers race for the same slot.
 

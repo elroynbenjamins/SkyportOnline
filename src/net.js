@@ -10,7 +10,7 @@
      SupabaseStore  airline, fleet, money and the slot board live on the
                     server. Other players appear on your map.
 
-   What does NOT change between them: background traffic. Those ~1,800
+   What does NOT change between them: background traffic. Those ~2,000
    aircraft are derived from the clock by sim.js on every client, so they
    cost the database nothing in either mode.
    ===================================================================== */
@@ -20,10 +20,15 @@ var Store = (function () {
   var useRemote = !!(cfg.url && cfg.anonKey && window.supabase);
   var sb = null;
   var S = null;              // the live client-side state object
-  var boardCache = { at: 0, rows: [] };
+  var boardCache = { at: 0, rows: null, radius: -1 };
   var trafficCache = { at: 0, rows: [] };
 
   function money(n) { return Math.round(n); }
+
+  /* Real airlines and computer ones in one list, most experience first. */
+  function byXp(real) {
+    return real.concat(Sim.npcList()).sort(function (a, b) { return b.xp - a.xp; }).slice(0, 100);
+  }
 
   /* ---------------- shared shape ----------------
      Both backends produce the same object so ui.js never branches:
@@ -34,21 +39,20 @@ var Store = (function () {
   var Local = {
     mode: 'local',
     init: function () { S = Sim.load(); return Promise.resolve(S); },
+    found: function (name, home) { Sim.save(Sim.freshSave(name, home)); return Promise.resolve(); },
     settle: function () {
       var ev = Sim.resolve(S); Sim.save(S); return Promise.resolve(ev);
     },
-    board: function () { return Sim.board(Sim.now(), S.claims, S.fleet); },
-    accept: function (offerId) {
-      var offers = Sim.board(Sim.now(), S.claims, S.fleet);
-      var o = offers.filter(function (x) { return x.id === offerId; })[0];
-      if (!o) return Promise.reject(new Error('That slot has gone.'));
-      var elig = Sim.availableAircraft(S, o).sort(function (a, b) {
-        return AC_BY_ID[b.type].ratePerKm - AC_BY_ID[a.type].ratePerKm;
-      });
-      if (!elig.length) return Promise.reject(new Error('No free aircraft can reach ' + o.B.code + '.'));
-      var r = Sim.accept(S, o, elig[0].id);
-      if (typeof r === 'string') return Promise.reject(new Error(r));
-      return Promise.resolve({ flight: r, aircraft: elig[0] });
+    board: function (radius) { return Sim.board(Sim.now(), S, radius); },
+    boardReady: function () { return true; },
+    accept: function (offerId, acId) {
+      var o = Sim.board(Sim.now(), S, Sim.MAX_FERRY).filter(function (x) { return x.id === offerId; })[0];
+      var r = o ? Sim.accept(S, o, acId) : 'That job has gone.';
+      return typeof r === 'string' ? Promise.reject(new Error(r)) : Promise.resolve(r);
+    },
+    cancelNext: function (acId) {
+      var err = Sim.cancelNext(S, acId);
+      return err ? Promise.reject(new Error(err)) : Promise.resolve();
     },
     buy: function (typeId) {
       var err = Sim.buy(S, typeId);
@@ -57,6 +61,22 @@ var Store = (function () {
     upgrade: function (bid) {
       var err = Sim.upgrade(S, bid);
       return err ? Promise.reject(new Error(err)) : Promise.resolve();
+    },
+    lot: function (n, act, kind) {
+      var err = Sim.lotAct(S, n, act, kind);
+      return err ? Promise.reject(new Error(err)) : Promise.resolve();
+    },
+    sign: function (id) { var err = Sim.signContract(S, id); return err ? Promise.reject(new Error(err)) : Promise.resolve(); },
+    drop: function (id) { var err = Sim.dropContract(S, id); return err ? Promise.reject(new Error(err)) : Promise.resolve(); },
+    fly: function (id, acId) { var r = Sim.flyContract(S, id, acId); return typeof r === 'string' ? Promise.reject(new Error(r)) : Promise.resolve(r); },
+    accounts: function () {
+      var first = S.bookSince, ages = {};
+      S.fleet.forEach(function (a) { ages[a.id] = a.since || first; });
+      return Promise.resolve({ rows: S.book, log: S.log, since: first, ages: ages });
+    },
+    rename: function (name) { S.carrier = name; Sim.save(S); return Promise.resolve(); },
+    ranking: function () {
+      return Promise.resolve(byXp([{ id: 'me', name: S.carrier, home: S.home, xp: S.xp, level: Sim.levelOf(S.xp), fleet_size: S.fleet.length, flights_flown: Sim.flown(S) }]));
     },
     traffic: function () { return []; },        // no other players offline
     state: function () { return S; }
@@ -82,7 +102,7 @@ var Store = (function () {
      scale-agnostic and needs no special case for remote data. */
   function shapeFromServer(j) {
     var a = j.airline;
-    var realNow = Date.parse(j.server_now), scale = j.time_scale || 120;
+    var realNow = Date.parse(j.server_now), scale = Sim.TIME_SCALE;
     var gameNow = Sim.now();
     var toGame = function (ts) { return gameNow + (Date.parse(ts) - realNow) * scale; };
     return {
@@ -93,6 +113,16 @@ var Store = (function () {
       cash: a.cash / 100,                       // cents -> euros
       xp: a.xp,
       buildings: j.buildings,
+      lots: (j.lots || []).reduce(function (out, l) {
+        while (out.length < l.lot) out.push(null);
+        out[l.lot - 1] = l.building ? { b: l.building, lv: l.level, at: Date.now() - (realNow - Date.parse(l.emptied_at)) } : {};
+        return out;
+      }, []),
+      contracts: (j.contracts || []).map(function (c) {
+        return { id: c.contract_id, from: c.from_code, to: c.to_code, dist: c.dist_km, cargo: c.cargo, tier: c.tier, client: c.client, want: c.want_type,
+                 done: c.done, until: Date.now() - (realNow - Date.parse(c.until)), bonus: c.bonus / 100 };
+      }),
+      reps: j.reps || {}, signed: j.signed || [], kept: j.kept || 0, broken: j.broken || 0,
       fleet: (j.fleet || []).map(function (f) {
         return { id: f.reg, uuid: f.id, type: f.type_id,
                  at: f.at_code, freeAt: toGame(f.free_at) };
@@ -100,8 +130,9 @@ var Store = (function () {
       flights: (j.flights || []).map(function (f) {
         return { id: f.id, acId: regOf(j, f.aircraft_id), acUuid: f.aircraft_id,
                  from: f.from_code, to: f.to_code, dist: f.dist_km,
+                 ferry: f.ferry_km || 0, ferryFrom: f.ferry_from,
                  departAt: toGame(f.depart_at), arriveAt: toGame(f.arrive_at),
-                 pay: f.pay / 100, cost: f.cost / 100, by: f.flown_by };
+                 pay: f.pay / 100, cost: f.cost / 100, by: f.flown_by, contract: f.contract_id };
       }),
       log: (j.recent || []).map(function (l) {
         return { at: Date.parse(l.at), kind: l.kind,
@@ -200,6 +231,14 @@ var Store = (function () {
           .catch(function () { return {}; });
       },
 
+      /* The airports this server knows. It may be older than this page, and
+         a home it has never heard of would be refused. */
+      airports: function () {
+        return sb.from('aerovia_airports').select('code').then(function (r) {
+          if (r.error || !r.data || !r.data.length) return null;
+          var m = {}; r.data.forEach(function (a) { m[a.code] = true; }); return m;
+        });
+      },
       state: function () { return rpc('aerovia_state'); },
       found: function (name, home) {
         return rpc('aerovia_found_airline', { p_name: name, p_home: home || cfg.home || 'AMS' });
@@ -223,50 +262,52 @@ var Store = (function () {
     settle: function () {
       return rpc('aerovia_settle').then(function (res) {
         return rpc('aerovia_state').then(function (j) {
-          var before = S ? S.flights.length : 0;
+          var kept = S && S.kept, broken = S && S.broken;
           S = Object.assign(S || {}, shapeFromServer(j));
           var n = (res && res.landed) || 0;
-          return n ? [{ kind: 'landed', text: n + ' flight' + (n > 1 ? 's' : '') + ' landed',
+          var ev = n ? [{ kind: 'landed', text: n + ' flight' + (n > 1 ? 's' : '') + ' landed',
                         amount: (res.earned || 0) / 100, by: 'you', at: Date.now() }] : [];
+          S.log.filter(function (l) { return l.kind === 'contract'; }).slice(0, Math.max(0, S.kept - kept) || 0).forEach(function (l) {
+            ev.push({ kind: 'contract', text: l.text, amount: l.amount, by: 'you', at: Date.now() });
+          });
+          if (S.broken > broken) ev.push({ kind: 'missed', text: 'You missed the deadline of a contract', amount: 0, by: 'you', at: Date.now() });
+          return ev;
         });
       });
     },
-    board: function () {
-      /* served from a short cache; the RPC is called on a timer by ui.js */
+    board: function (radius) {
+      /* served from a short cache; asked for again when the radius changes */
+      if (radius !== boardCache.radius) boardCache = { at: 0, rows: null, radius: radius };
       if (Date.now() - boardCache.at > 4000) {
-        boardCache.at = Date.now();
-        rpc('aerovia_board').then(function (rows) {
-          boardCache.rows = (rows || []).map(function (r) {
+        var mine = boardCache; mine.at = Date.now();
+        rpc('aerovia_board', { p_radius: radius }).then(function (rows) {
+          mine.rows = (rows || []).map(function (r) {
             return {
               id: r.offer_id,
               A: AIRPORT_BY_CODE[r.from_code], B: AIRPORT_BY_CODE[r.to_code],
-              dist: r.dist_km, cargo: r.cargo,
-              want: AC_BY_ID[r.want_type], pay: r.pay / 100,
+              dist: r.dist_km, cargo: r.cargo, want: AC_BY_ID[r.want_type],
               state: r.mine ? 'mine' : (r.taken_by ? 'gone' : 'open'),
-              rival: r.taken_by || '', cong: 0, congDrop: 0, urgent: false,
-              pricedFor: r.priced_for, pricedReg: r.priced_reg,
-              /* the server has no congestion model and prices load and
-                 urgency into `pay`; neutral values here keep grossFor()
-                 from seeing undefined if anything calls it on a server row */
-              load: 1, urgency: 1, mult: 1
+              rival: r.taken_by || '', rivalAt: r.rival_ms, load: r.load, urgency: r.urgency, urgent: r.urgency > 1,
+              mult: 1                         // the server has no congestion model
             };
           }).filter(function (r) { return r.A && r.B && r.want; });
         }).catch(function () {});
       }
-      return boardCache.rows;
+      return boardCache.rows || [];
     },
-    accept: function (offerId) {
-      var o = boardCache.rows.filter(function (r) { return r.id === offerId; })[0];
-      var elig = (S.fleet || []).filter(function (a) {
-        var ty = AC_BY_ID[a.type];
-        if (!ty || a.freeAt > Sim.now()) return false;
-        if (S.flights.some(function (f) { return f.acUuid === a.uuid; })) return false;
-        return !o || ty.range >= o.dist;
-      }).sort(function (a, b) { return AC_BY_ID[b.type].ratePerKm - AC_BY_ID[a.type].ratePerKm; });
-      if (!elig.length) return Promise.reject(new Error('No free aircraft can reach it.'));
-      return rpc('aerovia_accept_slot', { p_offer_id: offerId, p_aircraft: elig[0].uuid })
-        .then(function () { boardCache.at = 0; return Remote.refresh(); })
-        .then(function () { return { aircraft: elig[0] }; });
+    boardReady: function () { return !!boardCache.rows; },
+    accept: function (offerId, acId) {
+      var a = Sim.findAc(S, acId);
+      if (!a) return Promise.reject(new Error('No such aircraft.'));
+      return rpc('aerovia_accept_slot', { p_offer_id: offerId, p_aircraft: a.uuid })
+        .then(function () {
+          (boardCache.rows || []).forEach(function (o) { if (o.id === offerId) o.state = 'mine'; });
+          boardCache.at = 0; return Remote.refresh();
+        });
+    },
+    cancelNext: function (acId) {
+      return rpc('aerovia_cancel_next', { p_aircraft: Sim.findAc(S, acId).uuid })
+        .then(function () { boardCache.at = 0; return Remote.refresh(); });
     },
     buy: function (typeId) {
       return rpc('aerovia_buy_aircraft', { p_type: typeId }).then(Remote.refresh);
@@ -274,6 +315,35 @@ var Store = (function () {
     upgrade: function (bid) {
       return rpc('aerovia_upgrade_building', { p_building: bid }).then(Remote.refresh);
     },
+    lot: function (n, act, kind) {
+      return rpc('aerovia_lot', { p_lot: n + 1, p_act: act, p_building: kind || null }).then(Remote.refresh);
+    },
+    sign: function (id) { return rpc('aerovia_sign', { p_id: id }).then(Remote.refresh); },
+    drop: function (id) { return rpc('aerovia_drop', { p_id: id }).then(Remote.refresh); },
+    fly: function (id, acId) { return rpc('aerovia_fly', { p_id: id, p_aircraft: Sim.findAc(S, acId).uuid }).then(Remote.refresh); },
+    ranking: function () {
+      return Promise.all([sb.from('aerovia_leaderboard').select('*').then(unwrap), Remote.npcs()]).then(function (r) { return byXp(r[0] || []); });
+    },
+    /* How many computer airlines there still are. A server without 0012 has
+       no say in it, and then all of them fly. */
+    npcs: function () {
+      return rpc('aerovia_npc_count').then(Sim.setNpcs).catch(function () {});
+    },
+    /* the books, already added up per step of the chart that asked */
+    accounts: function (from, step) {
+      return rpc('aerovia_accounts', { p_since: new Date(from).toISOString(), p_step: step / 1000,
+                                       p_offset: -new Date().getTimezoneOffset() * 60 }).then(function (j) {
+        var euros = function (r) {
+          var e = Object.assign({}, r, { at: Date.parse(r.at) });
+          ['pay', 'cost', 'amount'].forEach(function (k) { if (e[k] != null) e[k] /= 100; });
+          if (e.kind === 'flight') { e.fee = 0; e.dur = e.dur * 1000; }
+          return e;
+        };
+        var ages = {}; Object.keys(j.ages).forEach(function (k) { ages[k] = Date.parse(j.ages[k]); });
+        return { rows: j.rows.map(euros), log: j.log.map(euros), since: Date.parse(j.since), ages: ages };
+      });
+    },
+    rename: function (name) { return rpc('aerovia_rename', { p_name: name }).then(Remote.refresh); },
     refresh: function () {
       return rpc('aerovia_state').then(function (j) {
         Object.assign(S, shapeFromServer(j)); return S;
@@ -288,12 +358,12 @@ var Store = (function () {
           if (!r.error) {
             trafficCache.rows = (r.data || []).filter(function (f) { return !f.is_mine; })
               .map(function (f) {
-                var rn = Date.now(), gn = Sim.now(), sc = 120;
-                return { carrier: f.carrier, A: AIRPORT_BY_CODE[f.from_code],
-                         B: AIRPORT_BY_CODE[f.to_code], type: AC_BY_ID[f.type_id],
+                var rn = Date.now(), gn = Sim.now(), sc = Sim.TIME_SCALE;
+                return { carrier: f.carrier, from: f.from_code, to: f.to_code, dist: f.dist_km,
+                         ferry: f.ferry_km || 0, ferryFrom: f.ferry_from, type: AC_BY_ID[f.type_id],
                          departAt: gn + (Date.parse(f.depart_at) - rn) * sc,
                          arriveAt: gn + (Date.parse(f.arrive_at) - rn) * sc };
-              }).filter(function (f) { return f.A && f.B; });
+              }).filter(function (f) { return AIRPORT_BY_CODE[f.from] && AIRPORT_BY_CODE[f.to]; });
           }
         });
       }
@@ -303,6 +373,15 @@ var Store = (function () {
   };
 
   var active = useRemote ? Remote : Local;
+  /* Every other airline, for the map: the last ranking, asked for once a minute. */
+  var others = { at: 0, rows: [] };
+  active.airlines = function () {
+    if (Date.now() - others.at > 60000) {
+      others.at = Date.now();
+      active.ranking().then(function (r) { others.rows = r.filter(function (x) { return x.id !== (S.airlineId || 'me'); }); }).catch(function () {});
+    }
+    return others.rows;
+  };
   active.isRemote = useRemote;
   return active;
 })();

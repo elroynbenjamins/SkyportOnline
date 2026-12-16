@@ -29,9 +29,9 @@ var Sim = (function () {
   /* ---- 1. CLOCK ------------------------------------------------------
      Game time is a pure function of wall-clock time. That is what makes
      offline progression free: come back in ten minutes and the world has
-     moved twenty game-hours, because the formula says so. Nothing ran. */
+     moved ten game-hours, because the formula says so. Nothing ran. */
 
-  var TIME_SCALE = 120;                      // 1 real second = 120 game seconds
+  var TIME_SCALE = 60;                       // an hour in the air takes one real minute
   var REAL_EPOCH = Date.UTC(2026, 11, 14);   // fixed anchor, baked into the build
   var GAME_EPOCH = Date.UTC(2031, 2, 1);
 
@@ -104,7 +104,7 @@ var Sim = (function () {
 
      Given `now`, we solve directly for which leg it is on. No stepping. */
 
-  var AI_COUNT = 2200;
+  var AI_COUNT = 3200;
   var TURNAROUND_MS = 55 * 60000;            // game-minutes on the ground
 
   function aiCityIndex(i, k) {
@@ -120,12 +120,14 @@ var Sim = (function () {
   AIRPORTS.forEach(function (a) { TOTAL_WEIGHT += a.w; });
 
   function aiCarrier(i) {
+    if (i >= AI_COUNT) return NPCS[npcOf(i)][0];
     var a = pick(CARRIER_A, i * 7 + 11), b = pick(CARRIER_B, i * 13 + 5);
     var nm = a + b;
     if (rnd(i * 31) < 0.55) nm += ' ' + pick(CARRIER_C, i * 17 + 3);
     return nm;
   }
   function aiType(i) {
+    if (i >= AI_COUNT) return npcType(i);
     var r = rnd(i * 101 + 7);
     if (r < 0.34) return AIRCRAFT[1];
     if (r < 0.52) return AIRCRAFT[0];
@@ -134,6 +136,62 @@ var Sim = (function () {
     if (r < 0.93) return AIRCRAFT[4];
     if (r < 0.98) return AIRCRAFT[5];
     return AIRCRAFT[6];
+  }
+
+  /* ---- computer airlines ----
+     Named rivals with a home city (NPCS in data.js). They grow with the real
+     clock, quickly at first and slower later: some will always be behind a
+     new player and some ahead. Their aircraft are the numbers after AI_COUNT,
+     NPC_FLEET to an airline, and fly like the rest of the traffic. */
+  var NPC_FLEET = 16, npcs = NPCS.length;
+  function npcOf(i) { return Math.floor((i - AI_COUNT) / NPC_FLEET); }
+  function npcSize(level) { return Math.min(NPC_FLEET, 1 + Math.floor(level * 0.7)); }
+  var npcTypes = {};
+  function npcType(i) { return npcTypes[i] || (npcTypes[i] = npcPick(i)); }
+  function npcPick(i) {
+    var had = 1 + ((i - AI_COUNT) % NPC_FLEET) / 0.7;                  // its level when this one joined the fleet
+    var home = AIRPORT_BY_CODE[NPCS[npcOf(i)][1]];
+    var fits = AIRCRAFT.filter(function (t) {                          // in a remote place small ones have nowhere to go
+      return AIRPORTS.filter(function (b) { return gcDistance(home, b) <= t.range * 0.48; }).length >= 4;
+    });
+    var can = fits.filter(function (t) { return t.minLevel <= had; });
+    if (!can.length) can = fits.slice(0, 1);
+    return can[can.length - 1 - Math.floor(rnd(i * 101 + 7) * Math.min(3, can.length))];
+  }
+  function npc(r) {
+    var days = Math.max(0, (Date.now() - REAL_EPOCH) / 86400000) + 2 + rnd(r * 389 + 41) * 14;
+    var each = 150 + rnd(r * 613 + 17) * 250;                          // XP a flight
+    var daily = 40 * Math.pow(100, rnd(r * 769 + 5)) / each;           // from 40 to 4,000 XP a day
+    var flown = Math.floor(daily * 30 * Math.log(1 + days / 30)) + 1, xp = Math.round(flown * each), level = levelOf(xp);
+    return { id: 'npc:' + r, npc: true, name: NPCS[r][0], home: NPCS[r][1], xp: xp, level: level, fleet_size: npcSize(level), flights_flown: flown };
+  }
+  function npcList() { var out = []; for (var r = 0; r < npcs; r++) out.push(npc(r)); return out; }
+  function setNpcs(n) { npcs = Math.max(0, Math.min(NPCS.length, Math.floor(n) || 0)); }
+  /* The three based nearest to an airport; one of them takes its jobs.
+     Mirrored in aerovia.npcs_near(). */
+  var npcNear = {};
+  function npcsNear(a) {
+    var key = a.code + npcs;
+    return npcNear[key] || (npcNear[key] = NPCS.slice(0, npcs).map(function (n, r) { return { n: n[0], r: r, d: gcDistance(a, AIRPORT_BY_CODE[n[1]]) }; })
+      .sort(function (x, y) { return x.d - y.d || x.r - y.r; }).slice(0, 3).map(function (x) { return x.n; }));
+  }
+
+  /* Where aircraft i is on stop k. Each one works around a home base, and
+     every stop lies within half its range of that base, so any two stops in
+     a row are a leg it can really fly: turboprops stay regional, widebodies
+     cross oceans. Still a pure function of (i, k), with nothing stored. */
+  var stopCache = {};
+  function aiStop(i, k) {
+    var base = i >= AI_COUNT ? AIRPORT_BY_CODE[NPCS[npcOf(i)][1]] : AIRPORTS[aiCityIndex(i, 999983)], type = aiType(i), key = base.code + type.id;
+    var pool = stopCache[key];
+    if (!pool) {
+      var list = AIRPORTS.filter(function (b) { return gcDistance(base, b) <= type.range * 0.48; });
+      if (list.length < 4) list = [base].concat(nearby(base, 4));
+      pool = stopCache[key] = { list: list, w: list.reduce(function (n, b) { return n + b.w; }, 0) };
+    }
+    var r = rnd2(Math.imul(i, 2654435761) ^ 0x5f3a, k) * pool.w;
+    for (var j = 0; j < pool.list.length; j++) { r -= pool.list[j].w; if (r <= 0) return pool.list[j]; }
+    return pool.list[0];
   }
 
   var aiCache = [];   // per-aircraft cached leg, recomputed only when the leg changes
@@ -157,8 +215,12 @@ var Sim = (function () {
         while (legStart > t && k > 0) { k--; legStart -= avg; }
       }
       for (var guard = 0; guard < 400; guard++) {
-        var A = AIRPORTS[aiCityIndex(i, k)], B = AIRPORTS[aiCityIndex(i, k + 1)];
-        if (A === B) B = AIRPORTS[(A.idx + 7) % AIRPORTS.length];
+        var A = aiStop(i, k), B = aiStop(i, k + 1);
+        if (A === B) {                      // a short hold, then on to the next
+          legStart += TURNAROUND_MS; k++;
+          if (t < legStart) return null;
+          continue;
+        }
         var dist = gcDistance(A, B);
         var dur = (dist / type.speed) * 3600000 + 22 * 60000;
         var legEnd = legStart + dur + TURNAROUND_MS;
@@ -183,13 +245,12 @@ var Sim = (function () {
      regional hops, which is what keeps a day-one fleet employable. */
   var nearCache = {};
   function nearby(a, n) {
-    if (nearCache[a.code]) return nearCache[a.code];
-    var list = AIRPORTS.filter(function (b) { return b !== a; })
+    var list = nearCache[a.code];
+    if (!list) list = nearCache[a.code] = AIRPORTS.filter(function (b) { return b !== a; })
       .map(function (b) { return { b: b, d: gcDistance(a, b) }; })
       .sort(function (x, y) { return x.d - y.d; })
-      .slice(0, n || 20).map(function (x) { return x.b; });
-    nearCache[a.code] = list;
-    return list;
+      .map(function (x) { return x.b; });
+    return list.slice(0, n);
   }
 
   var congCache = { win:-1, map:null };
@@ -210,7 +271,9 @@ var Sim = (function () {
   function pairKey(a, b) { return a.code < b.code ? a.code + b.code : b.code + a.code; }
 
   /* ---- 5. THE MARKET -------------------------------------------------
-     Offers are GENERATED per 15-minute window from the window number.
+     Every airport posts its own jobs, GENERATED from the window number and
+     the airport. A job leaves from where it is posted, so what you can take
+     depends on where your aircraft are.
      Everyone sees the same board. Only CLAIMS are stored — a tiny row
      { offerId, carrierId } with a unique index on offerId, which is what
      makes "first to accept gets the slot" correct under concurrency.
@@ -218,26 +281,44 @@ var Sim = (function () {
      Rivals claim on a seeded timer, so the board visibly empties even
      though no rival process exists. */
 
-  var WINDOW_MS = 4 * 60 * 60000;   // 4 game-hours = 2 real minutes at 120x
-  var OFFERS_PER_WINDOW = 16;
+  var WINDOW_MS = 4 * 60 * 60000;   // 4 game-hours = 4 real minutes
+  var OFFERS_PER_AIRPORT = 10;      // the most one airport posts in a window
+  var MIN_HOP = 120;                // km; nobody books a flight shorter than this
+  var MAX_FERRY = 500;              // km an aircraft may fly empty to a pick-up
+  var FERRY_TURN = 15 * 60000;      // game time on the ground between the two
+
+  /* The nearest 60 airports worth flying to. aerovia.near holds the same. */
+  var nearJobs = {};
+  function jobsNear(a) {
+    return nearJobs[a.code] || (nearJobs[a.code] = nearby(a, AIRPORTS.length)
+      .filter(function (b) { return gcDistance(a, b) >= MIN_HOP; }).slice(0, 60));
+  }
+  /* How many of those a first aircraft can reach. Two make a place to start. */
+  function firstHops(a) {
+    return jobsNear(a).filter(function (b) { return gcDistance(a, b) <= AIRCRAFT[0].range; }).length;
+  }
 
   function windowOf(t) { return Math.floor(t / WINDOW_MS); }
+  /* An offer lives through its own window and the next, then the server
+     refuses it. The window is in the id, so any client can work this out. */
+  function closesAt(offerId) { return (parseInt(offerId, 10) + 2) * WINDOW_MS; }
 
   function buildOffer(win, idx, t) {
-    var seed = Math.imul(win, 0x85ebca6b) ^ Math.imul(idx, 0xc2b2ae35);
-    var A = AIRPORTS[aiCityIndex(seed, 1)];
-    var B;
-    /* Half the board is short regional work. Without this bias a random
-       pair averages ~1,500 km and a starting aircraft can fly none of it. */
-    if (rnd(seed ^ 0x7777) < 0.55) {
-      var near = nearby(A, 20);
-      B = near[Math.floor(rnd(seed ^ 0x8888) * near.length) % near.length];
-    } else {
-      B = AIRPORTS[aiCityIndex(seed, 2)];
-    }
-    if (!B || A === B) B = AIRPORTS[(A.idx + 11) % AIRPORTS.length];
+    var seed = Math.imul(win, 0x85ebca77) ^ Math.imul(idx, 0xc2b2ae3d);
+    var A = AIRPORTS[Math.floor(idx / OFFERS_PER_AIRPORT)], n = idx % OFFERS_PER_AIRPORT;
+    if (!A || n >= 4 + Math.floor(A.w / 2)) return null;      // busier places post more
+    var list = jobsNear(A), hop = n < 4, r0 = rnd(seed ^ 0x7777), B;
+    /* The first four are hops a starting aircraft can fly, three of them
+       always with passengers, or an aircraft could land somewhere and never
+       find work again. The rest mix
+       neighbours, the wider region and anywhere at all.
+       Mirrored in aerovia.offer(). */
+    var pool = hop ? Math.max(1, Math.min(3, firstHops(A))) : r0 < 0.45 ? 8 : r0 < 0.80 ? 60 : 0;
+    if (pool) B = list[Math.floor(rnd(seed ^ 0x8888) * pool)];
+    else B = AIRPORTS[aiCityIndex(seed, 2)];
+    if (!B || gcDistance(A, B) < MIN_HOP) B = list[0];
     var dist = gcDistance(A, B);
-    var cargo = rnd(seed ^ 0x1111) < 0.34;
+    var cargo = n > 2 && rnd(seed ^ 0x1111) < 0.45;
 
     /* Congestion: how many aircraft are in the air on this pair right now.
        A crowded pair pays less — the market is coupled to the visible map. */
@@ -247,23 +328,20 @@ var Sim = (function () {
     var urgency = rnd(seed ^ 0x3333) < 0.12 ? 1.45 : 1;
 
     /* The class of aircraft the job is sized for. */
-    var want = dist < 700 ? (cargo ? AIRCRAFT[2] : AIRCRAFT[1])
-             : dist < 1800 ? (cargo ? AIRCRAFT[2] : AIRCRAFT[3])
-             : (cargo ? AIRCRAFT[5] : AIRCRAFT[4]);
+    var want = wantFor(dist, cargo);
 
     var open    = win * WINDOW_MS + Math.floor(rnd(seed ^ 0x4444) * WINDOW_MS * 0.8);
-    var rivalAt = open + 25000 + rnd(seed ^ 0x5555) * WINDOW_MS * 1.4;
+    /* With fewer computer airlines about, they leave more of the jobs alone.
+       Mirrored in aerovia.rival_ms(). */
+    var rivals = npcsNear(A), rivalAt = rivals.length && rnd(seed ^ 0x9999) < npcs / NPCS.length
+      ? open + 25000 + Math.floor(rnd(seed ^ 0x5555) * WINDOW_MS * 1.4) : Infinity;
 
     var o = {
       id: win + ':' + idx, win: win, A: A, B: B, dist: Math.round(dist),
       cargo: cargo, want: want, load: load, cong: cong, mult: congMult,
       congDrop: Math.round((1 - congMult) * 100), urgent: urgency > 1, urgency: urgency,
-      openAt: open, rivalAt: rivalAt, rival: aiCarrier(seed ^ 0x6666)
+      openAt: open, rivalAt: rivalAt, rival: rivals[Math.floor(rnd(seed ^ 0x6666) * rivals.length)] || ''
     };
-    /* Headline figure on the board: what the job pays the aircraft it is
-       sized for. `board` overwrites this with what YOUR fleet would earn,
-       so the number on screen is the number you get. */
-    o.pay = grossFor(o, want);
     return o;
   }
 
@@ -274,53 +352,78 @@ var Sim = (function () {
     return Math.round(o.dist * rate * (0.70 + 0.30 * o.load) * o.mult * o.urgency);
   }
 
-  /* The best aircraft we own that can actually reach `dist`. Whether it is
-     free right now is a separate matter the fleet view already shows; the
-     board answers "what is this worth to my airline". */
-  function bestFor(fleet, dist) {
-    var best = null;
-    for (var i = 0; fleet && i < fleet.length; i++) {
-      var ty = AC_BY_ID[fleet[i].type];
-      if (!ty || ty.range < dist) continue;
-      if (!best || ty.ratePerKm > best.ty.ratePerKm) best = { ty: ty, reg: fleet[i].id };
-    }
-    return best;
+  /* When an aircraft can next take off: now, or after it lands and turns round. */
+  function readyAt(s, a) {
+    var f = onFlight(s, a.id);
+    return f ? f.arriveAt + effect(s, 'turnaround') : Math.max(a.freeAt, now());
+  }
+  /* Where an aircraft is, or will be once it lands. */
+  function whereIs(s, a) {
+    var f = onFlight(s, a.id);
+    return AIRPORT_BY_CODE[f ? f.to : a.at] || AIRPORT_BY_CODE[s.home];
+  }
+  /* The airports within `radius` km of any of your aircraft. */
+  function pickUps(s, radius) {
+    var at = {};
+    s.fleet.forEach(function (a) { at[whereIs(s, a).code] = 1; });
+    at = Object.keys(at).map(function (c) { return AIRPORT_BY_CODE[c]; });
+    return AIRPORTS.filter(function (p) { return at.some(function (a) { return gcDistance(a, p) <= radius; }); });
   }
 
-  /* The board = this window and the one before, minus anything taken. */
-  function board(t, claims, fleet) {
+  /* The board: everything posted at those airports, this window and the last. */
+  function board(t, s, radius) {
     var win = windowOf(t), out = [];
-    for (var w = win - 1; w <= win; w++) {
-      for (var i = 0; i < OFFERS_PER_WINDOW; i++) {
-        var o = buildOffer(w, i, t);
-        if (o.openAt > t) continue;                       // not posted yet
-        if (claims[o.id]) { o.state = 'mine'; }
-        else if (t > o.rivalAt) { o.state = 'gone'; }
-        else { o.state = 'open'; }
-        var b = bestFor(fleet, o.dist);
-        if (b) { o.pay = grossFor(o, b.ty); o.pricedFor = b.ty.id; o.pricedReg = b.reg; }
-        else   { o.pricedFor = o.want.id; o.pricedReg = null; }
+    pickUps(s, radius).forEach(function (p) {
+      for (var w = win - 1; w <= win; w++) for (var i = 0; i < OFFERS_PER_AIRPORT; i++) {
+        var o = buildOffer(w, p.idx * OFFERS_PER_AIRPORT + i, t);
+        if (!o || o.openAt > t) continue;                 // not posted
+        o.state = s.claims[o.id] ? 'mine' : t > o.rivalAt ? 'gone' : 'open';
         out.push(o);
       }
-    }
-    out.sort(function (a, b) { return b.openAt - a.openAt; });
-    return out;
+    });
+    return out.sort(function (a, b) { return b.openAt - a.openAt; });
+  }
+
+  /* What it takes for one aircraft to do one job: the empty leg to the
+     pick-up, if it is not there already, then the job itself. */
+  function quote(s, o, a) {
+    var ty = AC_BY_ID[a.type], at = whereIs(s, a), ferry = Math.round(gcDistance(at, o.A));
+    var pay = flightPay(s, o, ty), cost = flightCost(s, ty, o.dist + ferry);
+    return { ac: a, ty: ty, at: at, ferry: ferry, pay: pay, cost: cost, net: pay - cost,
+             dur: (ferry + o.dist) / ty.speed * 3600000 * (1 - lotFx(s, 'weather')) + 22 * 60000 + (ferry ? FERRY_TURN : 0) };
+  }
+  /* Why this aircraft can never take this job from where it is, or ''. */
+  function unfit(s, o, a, radius) {
+    var ty = AC_BY_ID[a.type];
+    if (nextUp(s, a.id)) return 'booked';
+    if (gcDistance(whereIs(s, a), o.A) > Math.min(radius, MAX_FERRY)) return 'far';
+    if (ty.range < o.dist) return 'range';
+    if (o.cargo && (s.buildings.cargo || 1) < 2) return 'shed';      // the server refuses these too
+    if (o.cargo && ty.cargoT < 2) return 'hold';
+    if (!o.cargo && !ty.seats) return 'seats';
+    if (readyAt(s, a) > closesAt(o.id)) return 'late';              // the job is off the board before it could leave
+    return '';
   }
 
   /* ---- 6. PLAYER STATE ----------------------------------------------- */
 
   var KEY = 'aerovia.save.v1';
 
-  function freshSave() {
+  function freshSave(name, home) {
     var t = now();
     return {
-      v: 1, carrier: 'Westermaat', home: 'AMS',
-      cash: 12000, xp: 0,
+      v: 1, clock: TIME_SCALE, carrier: name || 'Westermaat', home: home || 'AMS',
+      cash: START_CASH, xp: 0,
       buildings: { office:1, gates:1, hangar:1, fuel:1, cargo:1 },
-      fleet: [ { id:'WE101', type:'do228', freeAt: t, at:'AMS' } ],
+      lots: [], contracts: [], reps: {}, signed: [],
+      fleet: [ { id:'WE101', type:'do228', freeAt: t, at: home || 'AMS', since: Date.now() } ],
       flights: [], claims: {}, log: [],
+      book: [ { at: Date.now(), kind: 'grant', n: 1, amount: START_CASH } ], bookSince: Date.now(),
       seenAt: t, nextReg: 102
     };
+  }
+  function hasSave() {
+    try { return JSON.parse(localStorage.getItem(KEY)).v === 1; } catch (e) { return false; }
   }
   function load() {
     try {
@@ -328,12 +431,66 @@ var Sim = (function () {
       if (!raw) return freshSave();
       var s = JSON.parse(raw);
       if (!s || s.v !== 1) return freshSave();
-      return s;
+      if (!s.book) { s.book = []; s.log = []; s.bookSince = Date.now(); }     // older save: start the books now
+      if (!s.lots) s.lots = [];                                              // from before there was land for sale
+      if (!s.contracts) { s.contracts = []; s.reps = {}; s.signed = []; }
+      return newClock(s);
     } catch (e) { return freshSave(); }
+  }
+  /* A save from before the clock slowed from 120x to 60x. Its game times are
+     counted from the same day at twice the pace, and it was founded on
+     EUR 12,000 when everything was cheaper, so it gets the difference. */
+  function newClock(s) {
+    if (s.clock === TIME_SCALE) return s;
+    var half = function (g) { return GAME_EPOCH + (g - GAME_EPOCH) * TIME_SCALE / 120; };
+    s.fleet.forEach(function (a) { a.freeAt = half(a.freeAt); });
+    s.flights.forEach(function (f) { f.departAt = half(f.departAt); f.arriveAt = half(f.arriveAt); });
+    s.seenAt = half(s.seenAt); s.claims = {}; s.clock = TIME_SCALE;
+    s.cash += START_CASH - 12000;
+    record(s, { at: Date.now(), kind: 'grant', n: 1, amount: START_CASH - 12000 });
+    return s;
   }
   function save(s) {
     try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {}
   }
+  /* ---- the books ------------------------------------------------------
+     One entry per landing, purchase or upgrade, in real time because that
+     is how a player thinks about "today". */
+  var BOOK_MAX = 1500, DAY = 86400000;
+  function toReal(g) { return Date.now() - (now() - g) / TIME_SCALE; }
+  function record(s, e) {
+    if (e.kind === 'flight') s.flown = flown(s) + e.n;
+    s.book.push(e);
+    s.log.unshift(e); s.log.length = Math.min(s.log.length, 60);
+  }
+  /* Flights ever landed; saves from before this was counted start from the book. */
+  function flown(s) {
+    return s.flown != null ? s.flown : s.book.reduce(function (n, e) { return n + (e.kind === 'flight' ? e.n : 0); }, 0);
+  }
+  /* When the book gets long, old entries are added together: per day once
+     they are a day old, per hour if that is not enough. No sum changes. */
+  function tidyBook(s) {
+    if (s.book.length <= BOOK_MAX) return;
+    var t = Date.now();
+    [DAY, 3600000].forEach(function (age, pass) {
+      if (pass && s.book.length <= BOOK_MAX * 0.8) return;
+      var sums = {}, out = [];
+      s.book.forEach(function (e) {
+        if (t - e.at > 31 * DAY) return;
+        if (t - e.at < age || e.kind !== 'flight') { out.push(e); return; }
+        var d = new Date(e.at), k = [e.ac, e.cargo, e.by, d.getMonth(), d.getDate(), t - e.at > DAY ? '' : d.getHours()].join();
+        var m = sums[k];
+        if (!m) {
+          m = sums[k] = { at: e.at, kind: 'flight', ac: e.ac, cargo: e.cargo, by: e.by, n: 0, pay: 0, cost: 0, fee: 0, dist: 0, ferry: 0, dur: 0 };
+          out.push(m);
+        }
+        m.at = Math.max(m.at, e.at);
+        ['n', 'pay', 'cost', 'fee', 'dist', 'ferry', 'dur'].forEach(function (f) { m[f] += e[f] || 0; });
+      });
+      s.book = out.sort(function (a, b) { return a.at - b.at; });
+    });
+  }
+
   function reset() { try { localStorage.removeItem(KEY); } catch (e) {} }
 
   function xpForLevel(n) { return Math.round(260 * Math.pow(n, 1.9)); }
@@ -348,20 +505,166 @@ var Sim = (function () {
     if (which === 'turnaround') return [45,35,28,22,18][L.hangar - 1] * 60000;
     if (which === 'fuelCut')    return [0,.04,.08,.13,.18][L.fuel - 1];
     if (which === 'cargoBoost') return [0,.05,.11,.18,.26][L.cargo - 1];
-    if (which === 'schedulers') return [0,1,2,4,8,12][L.office - 1];
-    if (which === 'commission') return [0,.15,.12,.10,.08,.07][L.office - 1];
+    if (which === 'schedulers') return [0,1,3,5,8,12][L.office - 1];
+    if (which === 'commission') return [0,.20,.16,.13,.10,.08][L.office - 1];
     return 0;
   }
 
   /* Cost of operating one flight, after your buildings. */
   function flightCost(s, acType, dist) {
     var fuel = dist * acType.burnPerKm * (1 - effect(s, 'fuelCut'));
-    return Math.round(fuel + acType.fee);
+    return Math.round(fuel + acType.fee * (1 - lotFx(s, 'solar')));
   }
   function flightPay(s, offer, ty) {
     var p = grossFor(offer, ty || offer.want);
     if (offer.cargo) p *= (1 + effect(s, 'cargoBoost'));
-    return Math.round(p);
+    var home = offer.A.code === s.home || offer.B.code === s.home;
+    p = Math.round(p) * (1 + (offer.cargo ? (home ? lotFx(s, 'cold') : 0) : lotFx(s, 'rail') + (home ? lotFx(s, 'shops') : 0)));
+    return Math.round(p + (offer.cargo ? 0 : lotFx(s, 'mail')));
+  }
+
+  /* ---- the lots across the road ----
+     s.lots[0..5] is nothing (not yours), {} (yours, empty) or
+     { b: building, lv: level, at: when the hotel safe was last emptied }. */
+  var LOTS = 6;
+  function lotOf(s, kind) { return (s.lots || []).filter(function (l) { return l && l.b === kind; })[0] || null; }
+  function lotFx(s, kind) { var l = lotOf(s, kind); return l ? LOT_BY_ID[kind].fx[l.lv - 1] : 0; }
+  function landOwned(s) { return (s.lots || []).filter(Boolean).length; }
+  function xpFor(s, dist) { return Math.round(Math.max(12, Math.round(dist / 3)) * (1 + lotFx(s, 'school'))); }
+  /* What is in the hotel safe. Real time, like the books. */
+  function rent(s) {
+    var l = lotOf(s, 'hotel');
+    return l ? Math.floor(Math.max(0, Math.min(HOTEL_HOURS, (Date.now() - l.at) / 3600000)) * lotFx(s, 'hotel')) : 0;
+  }
+  function refund(l) {                                  // half of what went into the building
+    return LOT_BY_ID[l.b].levels.slice(0, l.lv).reduce(function (n, x) { return n + x.cost; }, 0) / 2;
+  }
+  /* buy, build, upgrade, clear or collect. Returns an error or null. */
+  function lotAct(s, n, act, kind) {
+    var l = s.lots[n], t = Date.now(), b, next;
+    if (!(n >= 0 && n < LOTS)) return 'No such lot.';
+    var pay = function (x, what) {
+      if (levelOf(s.xp) < x.gate) return 'Needs level ' + x.gate + '.';
+      if (s.cash < x.cost) return 'Not enough cash.';
+      s.cash -= x.cost; record(s, { at: t, kind: 'lot', n: 1, amount: -x.cost, what: what });
+      return null;
+    };
+    var empty = function () {
+      var r = l.b === 'hotel' ? rent(s) : 0;
+      if (r) { s.cash += r; record(s, { at: t, kind: 'rent', n: 1, amount: r, what: 'Collected from the hotel' }); }
+      if (l.b === 'hotel') l.at = t;
+      return r;
+    };
+    var err = null;
+    if (act === 'buy') {
+      if (l) return 'This lot is already yours.';
+      err = pay(LAND_PRICES[landOwned(s)], 'Bought lot ' + (n + 1));
+      if (!err) { while (s.lots.length <= n) s.lots.push(null); s.lots[n] = {}; }
+    } else if (!l) return 'Buy this lot first.';
+    else if (act === 'build') {
+      b = LOT_BY_ID[kind];
+      if (!b) return 'Unknown building.';
+      if (l.b) return 'This lot is not empty.';
+      if (lotOf(s, kind)) return 'You already have one.';
+      err = pay(b.levels[0], 'Built the ' + b.name.toLowerCase());
+      if (!err) s.lots[n] = { b: kind, lv: 1, at: t };
+    } else if (!l.b) return 'This lot is empty.';
+    else if (act === 'upgrade') {
+      b = LOT_BY_ID[l.b]; next = b.levels[l.lv];
+      if (!next) return 'Already at the top level.';
+      var held = l.b === 'hotel' && levelOf(s.xp) >= next.gate && s.cash >= next.cost;
+      if (held) empty();                                // what is in the safe was earned at the old rate
+      err = pay(next, 'Upgraded the ' + b.name.toLowerCase() + ' to level ' + (l.lv + 1));
+      if (!err) l.lv++;
+    } else if (act === 'clear') {
+      empty();
+      s.cash += refund(l); record(s, { at: t, kind: 'refund', n: 1, amount: refund(l), what: 'Tore down the ' + LOT_BY_ID[l.b].name.toLowerCase() });
+      s.lots[n] = {};
+    } else if (act === 'collect') {
+      if (l.b !== 'hotel') return 'There is nothing to collect here.';
+      if (!empty()) return 'The safe is still empty.';
+    } else return 'Unknown order.';
+    if (!err) save(s);
+    return err;
+  }
+
+  /* ---- contracts ----
+     Your home airport gets a new list every CONTRACT_WINDOW, worked out from
+     the clock like the job board. Signed ones are kept in s.contracts:
+     { id, from, to, dist, cargo, tier, client, done, n, until, bonus }. */
+  var CONTRACT_WINDOW = 120 * 3600000, CONTRACT_SLOTS = [0, 0, 1, 1, 2, 3];      // game time: 2 real hours
+  function contractWin() { return Math.floor(now() / CONTRACT_WINDOW); }
+  function wantFor(dist, cargo) {
+    return dist < 700 ? (cargo ? AIRCRAFT[2] : AIRCRAFT[1]) : dist < 1800 ? (cargo ? AIRCRAFT[2] : AIRCRAFT[3]) : (cargo ? AIRCRAFT[5] : AIRCRAFT[4]);
+  }
+  /* Mirrored in aerovia.contract(). */
+  function buildContract(win, idx) {
+    var A = AIRPORTS[Math.floor(idx / CONTRACT_SLOTS.length)], n = idx % CONTRACT_SLOTS.length;
+    if (!A) return null;
+    var seed = Math.imul(win, 0x85ebca77) ^ Math.imul(idx, 0xc2b2ae3d) ^ 0x5c0a, tier = CONTRACT_SLOTS[n], T = CONTRACT_TIERS[tier];
+    var client = Math.floor(rnd(seed ^ 0x1111) * CLIENTS.length), cargo = !!CLIENTS[client].cargo;
+    var pool = tier ? tier * 20 : Math.max(1, Math.min(6, firstHops(A)));                     // the first ones suit a first aircraft
+    var B = jobsNear(A)[Math.floor(rnd(seed ^ 0x8888) * pool)], d = gcDistance(A, B), dist = Math.round(d);
+    return { id: win + ':' + idx, from: A.code, to: B.code, dist: dist, cargo: cargo, tier: tier, client: client, want: wantFor(d, cargo).id,
+             bonus: Math.round(dist * wantFor(d, cargo).ratePerKm * T.legs * T.bonus / 100) * 100 };
+  }
+  function contractBoard(s) {
+    var win = contractWin(), at = AIRPORT_BY_CODE[s.home].idx * CONTRACT_SLOTS.length;
+    return CONTRACT_SLOTS.map(function (x, n) { return buildContract(win, at + n); });
+  }
+  function repOf(s, client) { return (s.reps || {})[client] || 0; }
+  function signContract(s, id) {
+    var c = contractBoard(s).filter(function (x) { return x.id === id; })[0];
+    if (levelOf(s.xp) < CONTRACT_GATE) return 'Needs level ' + CONTRACT_GATE + '.';
+    if (!c) return 'That contract is no longer on offer.';
+    if ((s.signed || []).indexOf(id) >= 0) return 'You already signed this one.';
+    if (s.contracts.length >= CONTRACT_MAX) return 'Finish one of your contracts first.';
+    var T = CONTRACT_TIERS[c.tier];
+    if (repOf(s, c.client) < T.need) return CLIENTS[c.client].name + ' does not know you well enough yet.';
+    s.contracts.push(Object.assign(c, { done: 0, n: 0, until: Date.now() + T.hours * 3600000 }));
+    s.signed = (s.signed || []).filter(function (x) { return parseInt(x, 10) >= contractWin(); }).concat(id);
+    save(s);
+    return null;
+  }
+  function reputation(s, client, by) { s.reps = s.reps || {}; s.reps[client] = Math.max(0, repOf(s, client) + by); }
+  function endContract(s, c, done) {
+    s.contracts.splice(s.contracts.indexOf(c), 1);
+    reputation(s, c.client, done ? CONTRACT_TIERS[c.tier].rep : -CONTRACT_TIERS[c.tier].rep);
+    if (done) s.kept = (s.kept || 0) + 1; else s.broken = (s.broken || 0) + 1;
+  }
+  function dropContract(s, id) {
+    var c = s.contracts.filter(function (x) { return x.id === id; })[0];
+    if (!c) return 'No such contract.';
+    endContract(s, c, false); save(s);
+    return null;
+  }
+  /* Flights of a contract that are booked or in the air. */
+  function contractOut(s, c) { return s.flights.filter(function (f) { return f.contract === c.id; }).length; }
+  /* The next flight of a contract for one aircraft, from whichever end is nearer. */
+  function contractQuote(s, c, a) {
+    var A = AIRPORT_BY_CODE[c.from], B = AIRPORT_BY_CODE[c.to], at = whereIs(s, a), x;
+    if (gcDistance(at, B) < gcDistance(at, A)) { x = A; A = B; B = x; }
+    var o = { id: 'k', A: A, B: B, dist: c.dist, cargo: c.cargo, want: AC_BY_ID[c.want], load: .85, urgency: 1 + CONTRACT_TIERS[c.tier].extra, mult: 1 };
+    var q = quote(s, o, a), T = CONTRACT_TIERS[c.tier], go = readyAt(s, a);
+    q.offer = o; q.go = go;
+    q.no = unfit(s, o, a, MAX_FERRY) || (c.done + contractOut(s, c) >= T.legs ? 'full' : toReal(go + q.dur) > c.until ? 'deadline' : '');
+    return q;
+  }
+  function flyContract(s, id, acId) {
+    var c = s.contracts.filter(function (x) { return x.id === id; })[0], a = findAc(s, acId);
+    if (!c) return 'No such contract.';
+    if (!a) return 'No such aircraft.';
+    var q = contractQuote(s, c, a), o = q.offer;
+    if (q.no) return refusal(q.no, acId, o);
+    var f = { id: 'k' + c.id + ':' + c.n++, contract: c.id, acId: acId, from: o.A.code, to: o.B.code, dist: c.dist, ferry: q.ferry, ferryFrom: q.ferry ? q.at.code : null,
+              departAt: q.go, arriveAt: q.go + q.dur, pay: q.pay, cost: q.cost, cargo: c.cargo, by: 'you' };
+    s.flights.push(f); save(s);
+    return f;
+  }
+  function refusal(no, acId, offer) {
+    return { booked: acId + ' already has a next flight.', late: 'That job closes before ' + acId + ' is ready.', far: acId + ' is too far from ' + offer.A.city + '.', range: acId + ' cannot reach ' + offer.B.city + '.',
+             shed: 'Freight needs a cargo shed.', hold: acId + ' cannot carry freight.', seats: acId + ' has no seats.',
+             full: 'All flights of this contract are booked.', deadline: 'That flight would land after the deadline.' }[no];
   }
 
   /* ---- 7. RESOLVING TIME THAT PASSED --------------------------------
@@ -373,25 +676,40 @@ var Sim = (function () {
   var OFFLINE_CAP_MS = 48 * 3600000;        // at most 48 game-hours of catch-up
 
   function resolve(s) {
-    var t = now(), events = [];
+    var t = now(), events = [], landed = [];
     /* An aircraft idle since before the cap is treated as having sat on the
        apron: it starts earning from the edge of the window, not from 1970. */
     var floorT = t - OFFLINE_CAP_MS;
     s.fleet.forEach(function (a) { if (a.freeAt < floorT) a.freeAt = floorT; });
 
-    /* 7a. land every flight whose arrival time has passed */
+    /* 7a. land every flight whose arrival time has passed, in order: the
+       second may be the follow-up of the first */
     var still = [];
-    s.flights.forEach(function (f) {
+    s.flights.sort(function (a, b) { return a.arriveAt - b.arriveAt; }).forEach(function (f) {
       if (f.arriveAt <= t) {
         s.cash += f.pay - f.cost;
-        s.xp += Math.max(12, Math.round(f.dist / 3));
+        s.xp += xpFor(s, f.dist);
         var ac = findAc(s, f.acId);
         if (ac) { ac.freeAt = f.arriveAt + effect(s, 'turnaround'); ac.at = f.to; }
         events.push({ at: f.arriveAt, kind: 'landed', text: f.acId + ' ' + f.from + '→' + f.to,
-                      amount: f.pay - f.cost, by: f.by || 'you' });
+                      amount: f.pay - f.cost, by: f.by || 'you', ac: f.acId, to: f.to });
+        landed.push({ at: toReal(f.arriveAt), kind: 'flight', n: 1, ac: f.acId, from: f.from, to: f.to, cargo: !!f.cargo, by: 'you',
+                      pay: f.pay, cost: f.cost, fee: 0, dist: f.dist, ferry: f.ferry || 0, dur: (f.arriveAt - f.departAt) / TIME_SCALE });
+        var c = f.contract && s.contracts.filter(function (x) { return x.id === f.contract; })[0], T = c && CONTRACT_TIERS[c.tier];
+        if (c && ++c.done >= T.legs) {
+          endContract(s, c, true);
+          s.cash += c.bonus; s.xp += Math.round(T.legs * xpFor(s, c.dist) / 2);
+          events.push({ at: f.arriveAt, kind: 'contract', text: 'Contract with ' + CLIENTS[c.client].name + ' finished', amount: c.bonus, by: 'you' });
+          landed.push({ at: toReal(f.arriveAt), kind: 'contract', n: 1, amount: c.bonus, what: 'Finished a contract with ' + CLIENTS[c.client].name });
+        }
       } else still.push(f);
     });
     s.flights = still;
+    /* contracts that ran out; the flights that made it were counted above */
+    s.contracts.filter(function (c) { return c.until <= Date.now(); }).forEach(function (c) {
+      endContract(s, c, false);
+      events.push({ at: t, kind: 'missed', text: 'You missed the deadline of ' + CLIENTS[c.client].name, amount: 0, by: 'you' });
+    });
 
     /* 7b. schedulers fill the gap you were away for */
     var seats = effect(s, 'schedulers');
@@ -399,7 +717,7 @@ var Sim = (function () {
       var comm = effect(s, 'commission');
       var guard = 0;
       while (guard++ < 300) {
-        var idle = s.fleet.filter(function (a) { return a.freeAt <= t && !onFlight(s, a.id); })
+        var idle = s.fleet.filter(function (a) { return a.freeAt <= t && !onFlight(s, a.id) && !nextUp(s, a.id); })
                           .sort(function (a, b) { return a.freeAt - b.freeAt; });
         if (!idle.length) break;
         var used = Math.min(seats, idle.length), did = false;
@@ -407,15 +725,23 @@ var Sim = (function () {
           var ac = idle[n];
           if (ac.freeAt >= t) continue;
           var type = AC_BY_ID[ac.type];
-          /* pick a plausible job from the window the aircraft became free in */
-          var w = windowOf(ac.freeAt);
-          var o = buildOffer(w, (hash2(w, ac.freeAt | 0) % OFFERS_PER_WINDOW), ac.freeAt);
-          var dur = (o.dist / type.speed) * 3600000 + 22 * 60000;
+          /* the best job posted where it stands, in the window it came free */
+          var w = windowOf(ac.freeAt), o = null, top = 0, here = whereIs(s, ac);
+          for (var q = 0; q < OFFERS_PER_AIRPORT; q++) {
+            var c = buildOffer(w, here.idx * OFFERS_PER_AIRPORT + q, ac.freeAt);
+            if (!c || unfit(s, c, ac, 0)) continue;
+            var worth = quote(s, c, ac);
+            if (worth.net / worth.dur > top) { top = worth.net / worth.dur; o = c; }
+          }
+          if (!o) { ac.freeAt = Math.min(t, (w + 1) * WINDOW_MS); did = true; continue; }
+          var dur = (o.dist / type.speed) * 3600000 * (1 - lotFx(s, 'weather')) + 22 * 60000;
           if (ac.freeAt + dur > t) { ac.freeAt = t; continue; }
-          var pay = Math.round(flightPay(s, o, type) * (1 - comm));
+          var gross = flightPay(s, o, type), pay = Math.round(gross * (1 - comm));
           var cost = flightCost(s, type, o.dist);
           s.cash += pay - cost;
-          s.xp += Math.max(12, Math.round(o.dist / 3));
+          s.xp += xpFor(s, o.dist);
+          landed.push({ at: toReal(ac.freeAt + dur), kind: 'flight', n: 1, ac: ac.id, from: o.A.code, to: o.B.code, cargo: !!o.cargo,
+                        by: 'scheduler', pay: gross, cost: cost, fee: gross - pay, dist: o.dist, ferry: 0, dur: dur / TIME_SCALE });
           ac.freeAt = ac.freeAt + dur + effect(s, 'turnaround');
           ac.at = o.B.code;
           events.push({ at: ac.freeAt, kind: 'landed', text: ac.id + ' ' + o.A.code + '→' + o.B.code,
@@ -433,7 +759,8 @@ var Sim = (function () {
     });
 
     events.sort(function (a, b) { return b.at - a.at; });
-    s.log = events.concat(s.log).slice(0, 60);
+    landed.sort(function (a, b) { return a.at - b.at; }).forEach(function (e) { record(s, e); });
+    tidyBook(s);
     s.seenAt = t;
     return events;
   }
@@ -442,57 +769,60 @@ var Sim = (function () {
     for (var i = 0; i < s.fleet.length; i++) if (s.fleet[i].id === id) return s.fleet[i];
     return null;
   }
+  /* A follow-up is a flight whose departure is still to come. It needs no
+     step to set it off: the moment passes, and it is the one in the air. */
   function onFlight(s, acId) {
-    for (var i = 0; i < s.flights.length; i++) if (s.flights[i].acId === acId) return s.flights[i];
-    return null;
+    var t = now(), on = null;
+    s.flights.forEach(function (f) { if (f.acId === acId && f.departAt <= t && (!on || f.departAt > on.departAt)) on = f; });
+    return on;
   }
-  /* Aircraft that can take a job right now. */
-  function availableAircraft(s, offer) {
+  function nextUp(s, acId) {
     var t = now();
-    return s.fleet.filter(function (a) {
-      if (onFlight(s, a.id)) return false;
-      if (a.freeAt > t) return false;
-      var ty = AC_BY_ID[a.type];
-      if (offer && ty.range < offer.dist) return false;
-      if (offer && offer.cargo && ty.cargoT < 2) return false;
-      /* The server refuses freight without a cargo shed, so do not offer
-         an Accept button that is certain to come back as an error. */
-      if (offer && offer.cargo && (s.buildings.cargo || 1) < 2) return false;
-      return true;
-    });
+    return s.flights.filter(function (f) { return f.acId === acId && f.departAt > t; })[0] || null;
   }
+  function isFree(s, a) { return !onFlight(s, a.id) && !nextUp(s, a.id) && a.freeAt <= now(); }
 
-  /* Claim an offer. Returns the created flight, or an error string. */
+  /* Claim an offer, to fly now or as soon as the aircraft is ready again.
+     Returns the created flight, or an error string. */
   function accept(s, offer, acId) {
-    var t = now();
-    if (offer.state !== 'open') return 'That slot has gone.';
+    if (offer.state !== 'open') return 'That job has gone.';
     var ac = findAc(s, acId);
     if (!ac) return 'No such aircraft.';
-    if (onFlight(s, acId) || ac.freeAt > t) return 'That aircraft is busy.';
-    var type = AC_BY_ID[ac.type];
-    if (type.range < offer.dist) return type.name + ' cannot reach ' + offer.B.code + '.';
-
-    var dur = (offer.dist / type.speed) * 3600000 + 22 * 60000;
+    var no = unfit(s, offer, ac, MAX_FERRY);
+    if (no) return refusal(no, acId, offer);
+    var q = quote(s, offer, ac), go = readyAt(s, ac);
     var f = {
       id: offer.id, acId: acId, from: offer.A.code, to: offer.B.code,
-      dist: offer.dist, departAt: t, arriveAt: t + dur,
-      pay: flightPay(s, offer, type),
-      cost: flightCost(s, type, offer.dist),
+      dist: offer.dist, ferry: q.ferry, ferryFrom: q.ferry ? q.at.code : null,
+      departAt: go, arriveAt: go + q.dur, pay: q.pay, cost: q.cost,
       cargo: offer.cargo, by: 'you'
     };
     s.claims[offer.id] = true;
     s.flights.push(f);
-    ac.at = offer.A.code;
     save(s);
     return f;
   }
 
-  /* Position of one of YOUR flights — same pure function as the AI. */
+  /* Give a booked follow-up back; the job is on the board again. */
+  function cancelNext(s, acId) {
+    var f = nextUp(s, acId);
+    if (!f) return 'There is no next flight to cancel.';
+    s.flights.splice(s.flights.indexOf(f), 1);
+    delete s.claims[f.id];
+    save(s);
+    return null;
+  }
+
+  /* Position of a flight, any player's. With an empty leg in front it is two
+     hops end to end; A and B are the ends of the one it is on. */
   function flightPos(f, t) {
-    var A = AIRPORT_BY_CODE[f.from], B = AIRPORT_BY_CODE[f.to];
-    var p = Math.max(0, Math.min(1, (t - f.departAt) / (f.arriveAt - f.departAt)));
+    var A = AIRPORT_BY_CODE[f.from], B = AIRPORT_BY_CODE[f.to], whole;
+    whole = Math.max(0, Math.min(1, (t - f.departAt) / (f.arriveAt - f.departAt)));
+    var p = whole, cut = f.ferry && f.ferryFrom ? f.ferry / (f.ferry + f.dist) : 0;
+    if (cut && p < cut) { B = A; A = AIRPORT_BY_CODE[f.ferryFrom]; p = p / cut; }
+    else p = (p - cut) / (1 - cut);
     var g = gcPoint(A, B, p);
-    return { lat: g.lat, lon: g.lon, t: p, A: A, B: B };
+    return { lat: g.lat, lon: g.lon, t: p, whole: whole, empty: !!cut && whole < cut, A: A, B: B };
   }
 
   function buy(s, typeId) {
@@ -503,7 +833,8 @@ var Sim = (function () {
     if (s.cash < ty.price) return 'Not enough cash.';
     s.cash -= ty.price;
     var reg = 'WE' + (s.nextReg++);
-    s.fleet.push({ id: reg, type: typeId, freeAt: now(), at: s.home });
+    s.fleet.push({ id: reg, type: typeId, freeAt: now(), at: s.home, since: Date.now() });
+    record(s, { at: Date.now(), kind: 'purchase', n: 1, amount: -ty.price, what: ty.name + ' ' + reg });
     save(s);
     return null;
   }
@@ -515,6 +846,7 @@ var Sim = (function () {
     if (s.cash < next.cost) return 'Not enough cash.';
     s.cash -= next.cost;
     s.buildings[bid] = lv + 1;
+    record(s, { at: Date.now(), kind: 'upgrade', n: 1, amount: -next.cost, what: b.name + ' to level ' + (lv + 1) });
     save(s);
     return null;
   }
@@ -524,12 +856,17 @@ var Sim = (function () {
     rnd:rnd, rnd2:rnd2, hash32:hash32, hash2:hash2,
     gcPoint:gcPoint, gcDistance:gcDistance, bearing:bearing,
     AI_COUNT:AI_COUNT, aiState:aiState, aiCarrier:aiCarrier,
-    board:board, windowOf:windowOf, congestion:congestion, pairKey:pairKey,
-    WINDOW_MS:WINDOW_MS, OFFERS_PER_WINDOW:OFFERS_PER_WINDOW,
-    load:load, save:save, reset:reset, resolve:resolve,
+    NPC_FLEET:NPC_FLEET, npc:npc, npcOf:npcOf, npcList:npcList, setNpcs:setNpcs, flown:flown,
+    board:board, buildOffer:buildOffer, windowOf:windowOf, closesAt:closesAt, congestion:congestion, pairKey:pairKey,
+    WINDOW_MS:WINDOW_MS, OFFERS_PER_AIRPORT:OFFERS_PER_AIRPORT, MAX_FERRY:MAX_FERRY, MIN_HOP:MIN_HOP,
+    firstHops:firstHops, whereIs:whereIs, quote:quote, unfit:unfit, isFree:isFree,
+    load:load, hasSave:hasSave, freshSave:freshSave, save:save, reset:reset, resolve:resolve,
     levelOf:levelOf, xpForLevel:xpForLevel, effect:effect, MAX_LEVEL:40,
-    findAc:findAc, onFlight:onFlight, availableAircraft:availableAircraft,
+    findAc:findAc, onFlight:onFlight, nextUp:nextUp, readyAt:readyAt, cancelNext:cancelNext,
     accept:accept, flightPos:flightPos, buy:buy, upgrade:upgrade,
+    LOTS:LOTS, lotAct:lotAct, lotOf:lotOf, lotFx:lotFx, landOwned:landOwned, rent:rent, refund:refund, xpFor:xpFor,
+    CONTRACT_WINDOW:CONTRACT_WINDOW, CONTRACT_SLOTS:CONTRACT_SLOTS, buildContract:buildContract, contractBoard:contractBoard, contractWin:contractWin, repOf:repOf, contractOut:contractOut,
+    contractQuote:contractQuote, signContract:signContract, flyContract:flyContract, dropContract:dropContract, refusal:refusal,
     flightCost:flightCost, flightPay:flightPay, grossFor:grossFor, nearby:nearby
   };
 })();

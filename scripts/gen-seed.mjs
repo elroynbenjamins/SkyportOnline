@@ -24,6 +24,7 @@ out.push('insert into aerovia.aircraft_types (id, name, cls, seats, cargo_t, spe
 out.push(sandbox.AIRCRAFT.map(t =>
   `  (${q(t.id)}, ${q(t.name)}, ${q(t.cls)}, ${t.seats}, ${t.cargoT}, ${t.speed}, ${t.range}, ${t.price * 100}, ${t.ratePerKm}, ${t.burnPerKm}, ${t.fee}, ${t.minLevel})`).join(',\n') +
   '\non conflict (id) do update set name = excluded.name, price = excluded.price,\n' +
-  '  rate_per_km = excluded.rate_per_km, burn_per_km = excluded.burn_per_km;');
+  '  rate_per_km = excluded.rate_per_km, burn_per_km = excluded.burn_per_km,\n' +
+  '  fee = excluded.fee, range_km = excluded.range_km, min_level = excluded.min_level;');
 out.push('');
 console.log(out.join('\n'));

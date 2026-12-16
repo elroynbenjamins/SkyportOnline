@@ -64,7 +64,7 @@ var Auth = (function () {
   /* ---- panels -------------------------------------------------- */
 
   function setPanel(which) {
-    ['gate', 'name', 'claim'].forEach(function (p) {
+    ['gate', 'claim'].forEach(function (p) {
       el('auth-' + p).hidden = (p !== which);
     });
     say('');
@@ -88,12 +88,16 @@ var Auth = (function () {
 
   function afterSession() {
     /* A session exists. Either the airline is already there and we start,
-       or this is a first run and we ask what to call it. */
+       or this is a first run and start.js asks for a name and a city. */
     return Store.auth.state().then(function (j) {
       lock(false);                       // whatever got us here locked the form
       if (j && j.airline) { hide(); onReady(); return; }
-      setPanel('name');
-      el('authName').focus();
+      return Store.auth.airports().then(function (codes) {
+        hide();
+        return Start.open({ codes: codes, found: function (name, home) {
+          return Store.auth.found(name, home).catch(function (e) { throw new Error(human(e)); });
+        } });
+      }).then(onReady);
     });
   }
 
@@ -127,17 +131,6 @@ var Auth = (function () {
     lock(true); say('Setting you up…');
     Store.auth.guest()
       .then(afterSession)
-      .catch(function (e) { lock(false); say(human(e), 'bad'); });
-  }
-
-  function foundAirline() {
-    var nm = el('authName').value.trim();
-    var home = el('authHome').value.trim().toUpperCase() || 'AMS';
-    if (nm.length < 2) { say('Give your airline a name.', 'bad'); return; }
-    if (nm.length > 40) { say('That name is a bit long — 40 characters max.', 'bad'); return; }
-    lock(true); say('Filing the paperwork…');
-    Store.auth.found(nm, home)
-      .then(function () { lock(false); hide(); onReady(); })
       .catch(function (e) { lock(false); say(human(e), 'bad'); });
   }
 
@@ -179,7 +172,6 @@ var Auth = (function () {
     el('authGuest').onclick = asGuest;
     el('authGoogle').onclick  = function () { withProvider('google'); };
     el('authDiscord').onclick = function () { withProvider('discord'); };
-    el('authFound').onclick = foundAirline;
 
     el('claimGo').onclick      = claimWithEmail;
     el('claimGoogle').onclick  = function () { claimWithProvider('google'); };
@@ -190,7 +182,6 @@ var Auth = (function () {
     el('authWrap').addEventListener('keydown', function (ev) {
       if (ev.key !== 'Enter' || busy) return;
       if (!el('auth-gate').hidden)  withEmail();
-      else if (!el('auth-name').hidden)  foundAirline();
       else if (!el('auth-claim').hidden) claimWithEmail();
     });
   }

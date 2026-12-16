@@ -3,156 +3,142 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Aerovia flight ops</title>
-<meta name="claude:search" content="A playable prototype of a multiplayer airline tycoon game. A live map of Europe shows about 1,800 aircraft from rival carriers flying real great-circle routes between airports, all derived from the clock rather than stored. A shared slot board posts jobs that rivals take if you are slow, a home airport view upgrades buildings like the office and gates, and a fleet view buys aircraft. Similar to Skyrama, Airline Manager and idle tycoon games.">
+<title>Aerovia</title>
+<meta name="claude:search" content="A playable prototype of a multiplayer airline tycoon game. A live world map shows over 2,000 aircraft from rival carriers flying real great-circle routes between airports, all derived from the clock rather than stored. Every airport posts jobs that rivals take if you are slow, and you can fly the ones near your aircraft, a home airport view upgrades buildings like the office and gates, and a fleet view buys aircraft. Similar to Skyrama, Airline Manager and idle tycoon games.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="src/app.css">
 </head>
 <body>
 
-<header class="bar">
-  <span class="logo">
-    <svg width="22" height="22" viewBox="0 0 26 26" aria-hidden="true">
-      <path d="M13 3.6c.95 0 1.6 1.6 1.6 3.6v2.4l6.4 3.7v2l-6.4-1.9v3.6l2.1 1.6v1.6L13 19.4l-3.7.8v-1.6l2.1-1.6v-3.6L5 15.3v-2l6.4-3.7V7.2c0-2 .65-3.6 1.6-3.6z" fill="#5b89ff"/>
-    </svg>
-    Aerovia
-  </span>
+<!-- ============ THE WORLD, always underneath ============ -->
+<main>
+<section class="view" id="view-world" aria-label="World map">
+  <canvas id="map"></canvas>
+  <div class="hud"><span id="hudCount"></span><span id="hudClock"></span></div>
+  <div class="tools">
+    <div class="float">
+      <button class="icon" id="zoomIn" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button class="icon" id="zoomOut" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    </div>
+    <div class="float">
+      <button class="icon" id="goHome" aria-label="Go to your home airport" title="Home airport"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg></button>
+      <button class="icon" id="goWorld" aria-label="Show the whole world" title="Whole world"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></button>
+    </div>
+    <details class="pop">
+      <summary class="icon float" aria-label="Map layers" title="Map layers"><svg viewBox="0 0 24 24"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg></summary>
+      <div class="sheet float">
+        <label><input type="checkbox" data-layer="lights">City lights</label>
+        <label><input type="checkbox" data-layer="routes">Routes</label>
+        <label><input type="checkbox" data-layer="labels">City names</label>
+      </div>
+    </details>
+  </div>
+</section>
 
-  <nav class="tabs" role="tablist">
-    <button id="tab-map"   role="tab" aria-selected="true">World map</button>
-    <button id="tab-board" role="tab" aria-selected="false">Slot board</button>
-    <button id="tab-depot" role="tab" aria-selected="false">Home airport</button>
-    <button id="tab-fleet" role="tab" aria-selected="false">Fleet</button>
+<!-- ============ JOBS ============ -->
+<section class="panel float" id="panel-jobs" aria-label="Jobs" hidden>
+  <header>
+    <div class="title"><h1>Jobs near your aircraft</h1>
+      <button class="icon grow" id="jobWide"><svg viewBox="0 0 24 24"><path class="out" d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/><path class="in" d="M20 10h-6V4M14 10l6-6M4 14h6v6M10 14l-6 6"/></svg></button></div>
+    <div class="crew" id="jobCrew" role="group" aria-label="Aircraft" hidden></div>
+    <p class="label">Pick up within</p>
+    <div class="filters">
+    <div class="seg" id="jobRadius" role="group" aria-label="Distance from your aircraft to the pick-up"></div>
+      <div class="seg more-only" id="jobKind" role="group" aria-label="Kind of job"><button data-kind="">All jobs</button><button data-kind="seats">Passengers</button><button data-kind="freight">Freight</button></div>
+      <input class="more-only" id="jobFind" type="search" placeholder="City or code" aria-label="Find a city in these jobs" autocomplete="off">
+    </div>
+    <div class="sorter"><span id="jobSum" role="status"></span>
+      <select id="jobSort" aria-label="Sort jobs">
+        <option value="rate">Earns fastest</option><option value="net">Earns most</option>
+        <option value="near">Closest pick-up</option><option value="time">Shortest</option>
+      </select></div>
+  </header>
+  <div class="scroll">
+    <div class="heads" id="jobHeads" role="group" aria-label="Sort jobs">
+      <button data-sort="from">From</button><button data-sort="to">To</button><button data-sort="dist">Distance</button><span class="c-kind">Carries</span>
+      <button data-sort="time">Flight time</button><button data-sort="ready">Aircraft</button><button data-sort="close">Closes in</button>
+      <button data-sort="rate" class="c-rate">Per minute</button><button data-sort="net">Profit</button><span></span>
+    </div>
+    <div id="jobList"></div>
+    <div class="none" id="jobNone" hidden><h3 id="jobNoneHead"></h3><p id="jobNoneTxt"></p><button class="btn" id="jobWider">Look further away</button></div>
+    <button class="more" id="jobLocked" hidden></button>
+  </div>
+</section>
+
+<!-- ============ FLEET ============ -->
+<section class="panel float" id="panel-fleet" aria-label="Fleet" hidden>
+  <header>
+    <div class="title"><h1>Fleet</h1><span id="fleetSum"></span></div>
+    <div class="seg"><button id="fleetMine">Your aircraft</button><button id="fleetShop">Buy an aircraft</button></div>
+  </header>
+  <div class="scroll" id="fleetList"></div>
+</section>
+
+<!-- ============ ACCOUNTS ============ -->
+<section class="panel page float" id="panel-accounts" aria-label="Accounts" hidden>
+  <header>
+    <div class="title"><h1>Accounts</h1><div class="seg"><button data-acc="stats">Statistics</button><button data-acc="log">Logbook</button><button data-acc="rank">Ranking</button></div></div>
+    <div class="seg" id="accRange" role="group" aria-label="Period"></div>
+  </header>
+  <div class="scroll" id="accBody"></div>
+</section>
+
+<!-- ============ CONTRACTS ============ -->
+<section class="panel page float" id="panel-contracts" aria-label="Contracts" hidden>
+  <header><div class="title"><h1>Contracts</h1></div></header>
+  <div class="scroll" id="conBody"></div>
+</section>
+
+<!-- ============ SETTINGS ============ -->
+<section class="panel page float" id="panel-settings" aria-label="Settings" hidden>
+  <header><div class="title"><h1>Settings</h1></div></header>
+  <div class="scroll" id="setBody"></div>
+</section>
+
+<!-- ============ HOME AIRPORT ============ -->
+<section class="view" id="view-airport" aria-label="Home airport" hidden>
+  <canvas id="field"></canvas><canvas id="fieldLab"></canvas>
+  <p id="noField" hidden>Your browser can’t show the 3D airport. You can still upgrade your buildings here.</p>
+  <div class="local"><b id="localTime"></b><span id="localCity"></span></div>
+  <div class="dock"><div class="float" id="bldList" role="group" aria-label="Buildings"></div></div>
+  <div class="detail float" id="bldDetail"></div>
+</section>
+
+<div class="sel float" id="selBox" hidden></div>
+<div class="trips" id="trips"></div>
+</main>
+
+<header class="top-bar">
+  <div class="brand float">
+    <svg viewBox="0 0 26 26" aria-hidden="true"><path d="M13 3.6c.95 0 1.6 1.6 1.6 3.6v2.4l6.4 3.7v2l-6.4-1.9v3.6l2.1 1.6v1.6L13 19.4l-3.7.8v-1.6l2.1-1.6v-3.6L5 15.3v-2l6.4-3.7V7.2c0-2 .65-3.6 1.6-3.6z"/></svg>
+    <div><b id="hName">Aerovia</b><small id="hHome"></small></div>
+  </div>
+  <nav class="tabs float" aria-label="Main">
+    <button id="tab-map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg>Map</button>
+    <button id="tab-jobs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v12H4zM9 7V4h6v3M4 12h16"/></svg>Jobs</button>
+    <button id="tab-contracts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9.500 12h6M9.500 16h4"/></svg>Contracts</button>
+    <button id="tab-airport"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 20V9h10v11M10 5h4v4h-4zM11 13h2"/></svg>Airport</button>
+    <button id="tab-fleet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 0 1.500 1.500 1.500 3v4l7 4v2l-7-2v4l2 1.500V21L12 20l-3.500 1v-1.500l2-1.500v-4l-7 2v-2l7-4V6c0-1.500.500-3 1.500-3z"/></svg>Fleet</button>
+    <button id="tab-accounts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 20v-7M12 20V5M17 20v-10"/></svg>Accounts</button>
   </nav>
-
-  <div class="stats">
-    <span class="stat"><span>NET WORTH</span><b id="hNet">&euro;0</b></span>
-    <span class="stat"><span>BALANCE</span><b id="hCash">&euro;0</b></span>
-    <span class="lvl">
-      <span class="stat"><span>LEVEL</span><b id="hLevel">1</b></span>
-      <span class="xpwrap">
-        <span class="xpbar"><i id="hXpBar" style="width:0%"></i></span>
-        <span class="xptxt" id="hXpTxt">0 XP</span>
-      </span>
-    </span>
-    <button class="ghost" id="resetBtn">Reset airline</button>
-    <span class="acct" id="acct" hidden>
-      <span class="who" id="acctWho"></span>
-      <button class="ghost" id="acctClaim" hidden>Save airline</button>
-      <button class="ghost" id="acctOut">Sign out</button>
-    </span>
+  <div class="right">
+  <button class="icon float gear" id="tab-settings" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
+  <details class="money pop" id="menu">
+    <summary class="float" aria-label="Balance, level and account"><span id="hCash"></span><span class="ring" id="hRing"><span id="hLevel"></span></span></summary>
+    <div class="sheet float">
+      <dl><div><dt>Company value</dt><dd id="hNet"></dd></div><div><dt>Next level</dt><dd id="hXp"></dd></div></dl>
+      <button class="quiet" id="menuAcc">Accounts</button>
+      <button class="quiet" id="menuSet">Settings</button>
+    </div>
+  </details>
   </div>
 </header>
 
-<div class="stage">
-
-  <!-- ============ WORLD MAP ============ -->
-  <section class="view" id="view-map" role="tabpanel">
-    <canvas id="map"></canvas>
-    <div class="hud">
-      <div class="l1">
-        <span class="live"><span class="dot"></span>LIVE</span>
-        <span id="hudClock">00:00</span>
-      </div>
-      <div class="l2"><span id="hudCount">0 aircraft airborne, </span><b id="hudMine">0</b> are yours</div>
-    </div>
-    <div class="layers">
-      <button data-layer="lights">City lights</button>
-      <button data-layer="routes">Routes</button>
-      <button data-layer="labels">Labels</button>
-    </div>
-    <div class="selbox" id="selBox"></div>
-    <div class="maphint">Drag to pan &middot; scroll to zoom &middot; click any aircraft</div>
-  </section>
-
-  <!-- ============ SLOT BOARD ============ -->
-  <section class="view" id="view-board" role="tabpanel" hidden>
-    <div class="wrap">
-      <div class="phead">
-        <h1>Slot board</h1>
-        <span class="meta" id="boardWin"></span>
-        <span class="meta r" id="boardFree"></span>
-      </div>
-      <div class="panel">
-        <div class="ptitle">Europe
-          <span class="meta">Every carrier sees this board &middot; first to accept gets the slot</span>
-        </div>
-        <div class="scroll">
-          <table>
-            <thead><tr>
-              <th>Route</th><th>Distance</th><th>Sized for</th>
-              <th>Pays you</th><th>Net</th><th>Status</th><th>Accept</th>
-            </tr></thead>
-            <tbody id="boardBody"></tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ============ HOME AIRPORT ============ -->
-  <section class="view" id="view-depot" role="tabpanel" hidden>
-    <div class="depot">
-      <div class="bldlist">
-        <span class="hdr">BUILDINGS</span>
-        <div id="bldList"></div>
-      </div>
-      <div class="apronwrap">
-        <canvas id="apron"></canvas>
-        <div class="apronlabel">APRON &middot; aircraft on the ground are parked at your stands</div>
-      </div>
-      <div class="detail" id="bldDetail"></div>
-    </div>
-  </section>
-
-  <!-- ============ FLEET ============ -->
-  <section class="view" id="view-fleet" role="tabpanel" hidden>
-    <div class="wrap">
-      <div class="phead">
-        <h1>Fleet</h1>
-        <span class="meta r" id="fleetCount"></span>
-      </div>
-      <div class="panel">
-        <div class="ptitle">Your aircraft</div>
-        <div class="scroll">
-          <table>
-            <thead><tr><th>Registration</th><th>Capacity</th><th>Cruise</th><th>Range</th><th>Status</th></tr></thead>
-            <tbody id="fleetBody"></tbody>
-          </table>
-        </div>
-      </div>
-      <div class="panel">
-        <div class="ptitle">Buy an aircraft
-          <span class="meta">Margin is revenue minus direct cost, per kilometre</span>
-        </div>
-        <div class="scroll">
-          <table>
-            <thead><tr><th>Type</th><th>Cruise</th><th>Range</th><th>Margin</th><th>Price</th><th></th></tr></thead>
-            <tbody id="marketBody"></tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  </section>
-
-</div>
-
-<footer class="strip">
-  <span class="lbl">IN THE AIR</span>
-  <div id="stripBody"></div>
-</footer>
-
-<div class="toast" id="toast"></div>
-
-<div class="modal" id="catchup" hidden>
-  <div class="card">
-    <div class="eyebrow">WHILE YOU WERE AWAY</div>
-    <h2>Your airline kept flying</h2>
-    <div id="cuBody"></div>
-    <button class="btn accent wide" id="cuClose">Back to work</button>
-  </div>
+<div class="toast" id="toast" role="status"></div>
+<div class="modal" id="catchup" role="dialog" aria-modal="true" aria-labelledby="cuTitle" hidden>
+  <div class="card"><h2 id="cuTitle">Welcome back</h2><div id="cuBody"></div><button class="btn main" id="cuClose">Continue</button></div>
 </div>
 
 <!-- Leave AEROVIA_CONFIG commented out to play the single-player build.
@@ -184,7 +170,7 @@
 
     <div class="authbrand">
       <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
-        <path d="M13 3.6c.95 0 1.6 1.6 1.6 3.6v2.4l6.4 3.7v2l-6.4-1.9v3.6l2.1 1.6v1.6L13 19.4l-3.7.8v-1.6l2.1-1.6v-3.6L5 15.3v-2l6.4-3.7V7.2c0-2 .65-3.6 1.6-3.6z" fill="#5b89ff"/>
+        <path d="M13 3.6c.95 0 1.6 1.6 1.6 3.6v2.4l6.4 3.7v2l-6.4-1.9v3.6l2.1 1.6v1.6L13 19.4l-3.7.8v-1.6l2.1-1.6v-3.6L5 15.3v-2l6.4-3.7V7.2c0-2 .65-3.6 1.6-3.6z" fill="#ece4cf"/>
       </svg>
       Aerovia
     </div>
@@ -221,19 +207,7 @@
         server. You can put an email on it later from the header, and keep everything.</p>
     </section>
 
-    <!-- 2. name it (first run, whichever way you came in) -->
-    <section id="auth-name" hidden>
-      <h2>Name your airline</h2>
-      <p class="authsub">This is what other players see on the board and the map.</p>
-      <label class="fld"><span>Airline name</span>
-        <input id="authName" maxlength="40" placeholder="Westermaat Air"></label>
-      <label class="fld"><span>Home airport</span>
-        <input id="authHome" maxlength="3" value="AMS" placeholder="AMS"></label>
-      <button class="primary wide" id="authFound">Start flying</button>
-      <p class="fine">You begin with one Dornier 228 and &euro;12,000.</p>
-    </section>
-
-    <!-- 3. claim a guest airline -->
+    <!-- 2. claim a guest airline -->
     <section id="auth-claim" hidden>
       <h2>Save your airline</h2>
       <p class="authsub">Add a way to sign in and you keep this airline on any
@@ -253,10 +227,39 @@
   </div>
 </div>
 
+<!-- ===================================================================
+     Founding an airline: first run, in both builds.
+     =================================================================== -->
+<div class="start" id="start" hidden>
+  <div class="startmap"><canvas id="startMap"></canvas></div>
+  <form class="startbox float" id="startForm" autocomplete="off">
+    <h1>Where will you open your airport?</h1>
+    <p>Your airport is built here, and your first aircraft starts looking for jobs from this city.</p>
+    <label class="fld"><span>Airline name</span>
+      <input id="startName" maxlength="40" placeholder="Westermaat Air"></label>
+    <label class="fld"><span>Find a city</span>
+      <input id="startFind" type="search" placeholder="City, country or code"></label>
+    <div class="startlist" id="startList"></div>
+    <div class="startcity" id="startCity"><span>No city picked yet</span></div>
+    <p class="authmsg bad" id="startMsg" role="alert" hidden></p>
+    <button class="btn main" id="startGo" disabled>Pick a city</button>
+    <p class="fine">You begin with one Dornier 228 and &euro;100,000.</p>
+  </form>
+</div>
+
 <script src="src/data.js"></script>
+<script src="src/land.js"></script>
 <script src="src/sim.js"></script>
+<script src="src/world.js"></script>
+<script src="src/prefs.js"></script>
+<script src="src/drop.js"></script>
+<script src="src/field.js"></script>
+<script src="src/start.js"></script>
 <script src="src/net.js"></script>
 <script src="src/auth.js"></script>
+<script src="src/accounts.js"></script>
+<script src="src/contracts.js"></script>
+<script src="src/settings.js"></script>
 <script src="src/ui.js"></script>
 <script>UI.boot();</script>
 </body>

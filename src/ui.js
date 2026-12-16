@@ -1,628 +1,705 @@
 /* ========================================================================
-   ui.js — views and the map renderer.
-   The map draws state that sim.js DERIVES; it stores nothing itself.
+   ui.js — everything on screen.
+
+   The world map is always there; jobs and fleet are panels floating on it,
+   and the home airport is its own 3D view. All of it draws state that
+   sim.js DERIVES; nothing here is stored except a few view preferences.
    ===================================================================== */
 
 var UI = (function () {
-  var RAD = Math.PI / 180;
-  var S = null;               // the save
-  var mode = 'map';
-  var sel = null;             // selected aircraft on the map
-  var toastT = 0;
+  'use strict';
+  var S = null;                              // the save
+  var mode = 'jobs';
+  var sel = null;                            // selected aircraft on the map
+  var map, solid = false;
+  var RADII = [0, 100, 200, 300, 500];       // km from an aircraft to a pick-up
+  var prefs = Prefs.p;
+  if (RADII.indexOf(prefs.radius) < 0) prefs.radius = 300;
+  function savePrefs() { Prefs.set('radius', prefs.radius); }
+  var kind = '', find = '';                  // filters of the large job list
+  var VIEWS = ['map', 'jobs', 'contracts', 'airport', 'fleet', 'accounts', 'settings'];
 
   /* ---- formatting ---- */
+  function el(id) { return document.getElementById(id); }
+  function all(q, fn) { Array.prototype.forEach.call(document.querySelectorAll(q), fn); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]; }); }
+  function num(n) { return Math.round(n).toLocaleString('en-GB'); }
   function money(n) {
-    var a = Math.abs(n);
-    if (a >= 1e6) return (n < 0 ? '-' : '') + '€' + (a / 1e6).toFixed(a >= 1e7 ? 1 : 2) + 'M';
-    return (n < 0 ? '-' : '') + '€' + Math.round(a).toLocaleString('en-GB');
+    var a = Math.abs(n), s = n < 0 ? '−' : '';
+    return s + '€' + (a >= 1e6 ? (a / 1e6).toFixed(a >= 1e7 ? 1 : 2) + 'M' : num(a));
   }
   function clock(t) {
     var d = new Date(t);
     return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0');
   }
-  function dur(ms) {
-    var m = Math.max(0, Math.round(ms / 60000));
-    return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0');
+  /* Game time as the player will feel it: real minutes and seconds. */
+  function wait(gameMs) {
+    var s = Math.max(0, Math.ceil(gameMs / Sim.TIME_SCALE / 1000));
+    return s < 60 ? s + ' s' : Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + ' min';
   }
-  function el(id) { return document.getElementById(id); }
+  function put(node, txt) { if (node && node.textContent !== txt) node.textContent = txt; }
+  function html(node, h) { if (node._h !== h) { node._h = h; node.innerHTML = h; return true; } return false; }
+
+  /* For players who want to be asked: the first click only arms a button. */
+  function sure(b, text) {
+    if (!prefs.confirm || b.dataset.armed) return true;
+    var was = b.textContent; b.dataset.armed = 1; b.textContent = text;
+    setTimeout(function () { delete b.dataset.armed; b.textContent = was; }, 3500);
+    return false;
+  }
+
+  var toastT = 0;
   function toast(msg, kind) {
     var t = el('toast');
-    t.textContent = msg;
-    t.className = 'toast show' + (kind ? ' ' + kind : '');
-    toastT = Date.now();
-    setTimeout(function () { if (Date.now() - toastT >= 2400) t.className = 'toast'; }, 2500);
+    t.textContent = msg; t.className = 'toast show' + (kind ? ' ' + kind : '');
+    clearTimeout(toastT); toastT = setTimeout(function () { t.className = 'toast'; }, 2800);
   }
 
   /* ====================================================================
      MAP
      ================================================================== */
-  var cv, cx, W = 0, H = 0, dpr = 1;
-  var view = { cx: 12, cy: 0, k: 14 };     // centre lon, centre mercY, px per degree
-  var lights = null, lightCv = null, lightKey = '';
-  var hits = [];                            // screen positions for click tests
-  var layers = { lights: true, routes: true, labels: true };
+  var hits = [], byWeight = null, lit = null;     // lit: the job being pointed at
+  var GREEN = '#0c9a66', YELLOW = '#ffc629', INK = '#14283c';
 
-  function mercY(lat) { return Math.log(Math.tan(Math.PI / 4 + lat * RAD / 2)) / RAD; }
-  function invMercY(y) { return (2 * Math.atan(Math.exp(y * RAD)) - Math.PI / 2) / RAD; }
-  function sx(lon) { return (lon - view.cx) * view.k + W / 2; }
-  function sy(lat) { return (view.cy - mercY(lat)) * view.k + H / 2; }
-
-  function buildLights() {
-    lights = [];
-    AIRPORTS.forEach(function (a, i) {
-      var n = Math.round(a.w * a.w * 4.2);
-      var spread = 0.16 + a.w * 0.042;
-      for (var j = 0; j < n; j++) {
-        /* Independent draws per axis, or the halo collapses onto a diagonal. */
-        var s1 = Sim.rnd2(i * 7919 + 1, j * 31 + 1);
-        var s2 = Sim.rnd2(i * 104729 + 3, j * 17 + 5);
-        var s3 = Sim.rnd2(i * 1299721 + 7, j * 13 + 9);
-        var s4 = Sim.rnd2(i * 2654435 + 11, j * 29 + 3);
-        var s5 = Sim.rnd2(i * 40503 + 13, j * 23 + 7);
-        /* Box-Muller-ish: a tight core plus a wide, independent halo. */
-        var rad = Math.pow(s3, 2.2) * spread * 4.2;
-        var th  = s4 * 6.28318;
-        var dx = (s1 - 0.5) * spread * 1.1 + Math.cos(th) * rad * 1.6;
-        var dy = (s2 - 0.5) * spread * 0.8 + Math.sin(th) * rad;
-        lights.push([a.lon + dx, a.lat + dy, 0.3 + s5 * 0.7]);
-      }
-    });
+  /* one aircraft seen from above, added to the current path */
+  function mark(g, x, y, a, s) {
+    var c = Math.cos(a) * s, n = Math.sin(a) * s;
+    g.moveTo(x + c, y + n); g.lineTo(x - c * 0.7 - n * 0.62, y - n * 0.7 + c * 0.62);
+    g.lineTo(x - c * 0.3, y - n * 0.3); g.lineTo(x - c * 0.7 + n * 0.62, y - n * 0.7 - c * 0.62); g.closePath();
   }
-  function drawLights() {
-    var key = view.cx.toFixed(3) + ',' + view.cy.toFixed(3) + ',' + view.k.toFixed(3) + ',' + W + ',' + H;
-    if (key === lightKey && lightCv) { cx.drawImage(lightCv, 0, 0, W, H); return; }
-    if (!lightCv) lightCv = document.createElement('canvas');
-    lightCv.width = Math.max(1, W * dpr); lightCv.height = Math.max(1, H * dpr);
-    var g = lightCv.getContext('2d');
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.clearRect(0, 0, W, H);
-    var size = view.k < 9 ? 1 : view.k < 22 ? 1.4 : 2.2;
-    for (var i = 0; i < lights.length; i++) {
-      var L = lights[i], x = sx(L[0]), y = sy(L[1]);
-      if (x < -4 || y < -4 || x > W + 4 || y > H + 4) continue;
-      g.fillStyle = 'rgba(255,214,150,' + (0.14 + L[2] * 0.55) + ')';
-      g.fillRect(x, y, size, size);
+  function arcOf(A, B, n) { var p = []; for (var q = 0; q <= n; q++) p.push(Sim.gcPoint(A, B, q / n)); return p; }
+  /* which way it points on the map, across the date line included */
+  function heading(A, B, t, at) {
+    var n = Sim.gcPoint(A, B, Math.min(1, t + 0.012));
+    return Math.atan2(map.sy(n.lat) - map.sy(at.lat), World.wrap(n.lon - at.lon) * map.k);
+  }
+  function circle(a, km) {
+    var R = Math.PI / 180, d = km / 6371, la = a.lat * R, p = [];
+    for (var i = 0; i <= 64; i++) {
+      var b = i / 64 * 2 * Math.PI, y = Math.asin(Math.sin(la) * Math.cos(d) + Math.cos(la) * Math.sin(d) * Math.cos(b));
+      p.push({ lat: y / R, lon: a.lon + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(la), Math.cos(d) - Math.sin(la) * Math.sin(y)) / R });
     }
-    lightKey = key;
-    cx.drawImage(lightCv, 0, 0, W, H);
+    return p;
   }
-
-  function carrierHue(i) { return Math.floor(Sim.rnd(i * 2654435761 + 17) * 360); }
+  function tag(g, x, y, txt, bg, ink) {             // a gate sign
+    g.font = '800 11px Figtree, sans-serif';
+    var w = g.measureText(txt).width + 12;
+    g.fillStyle = bg; g.beginPath(); g.roundRect(x - w / 2, y - 9, w, 18, 5); g.fill();
+    g.fillStyle = ink; g.textAlign = 'center'; g.fillText(txt, x, y + 4); g.textAlign = 'left';
+  }
 
   function drawMap() {
-    var t = Sim.now();
-    cx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    cx.fillStyle = '#121620';
-    cx.fillRect(0, 0, W, H);
-
-    if (layers.lights && lights) drawLights();
-
+    var t = Sim.now(), g = map.draw(prefs.lights, t), W = map.W, H = map.H, sx = map.sx, sy = map.sy, k = map.k;
+    var off = function (x, y, m) { return x < -m || y < -m || x > W + m || y > H + m; };
     hits.length = 0;
-    /* Level of detail. Zoomed out, Europe holds ~1,800 aircraft and drawing
-       every one with its route arc costs more than it shows: thin the marks
-       out and keep the routes for close zoom, where they read as traffic. */
-    var k = view.k;
-    var stride     = k < 9 ? 3 : k < 16 ? 2 : 1;
-    var showRoutes = layers.routes && k > 26;
-    var acSize     = k < 9 ? 2.2 : k < 16 ? 3 : k < 34 ? 4.2 : 6;
-    var acLight    = k < 16 ? 58 : 62;
-    var acAlpha    = k < 9 ? 0.62 : k < 16 ? 0.78 : 1;
 
-    var l0 = view.cx - (W / 2) / k, l1 = view.cx + (W / 2) / k;
-    var latTop = invMercY(view.cy + (H / 2) / k);
-    var latBot = invMercY(view.cy - (H / 2) / k);
-
-    var airborne = 0;
-    cx.globalAlpha = acAlpha;
+    /* ---- other airlines. One path for all of them, thinned out when the
+       whole world is in view; routes only where they read as traffic. ---- */
+    var stride = k < 5 ? 3 : k < 12 ? 2 : 1, size = k < 9 ? 3.2 : k < 34 ? 4.6 : 6.5, air = 0, marks = [];
+    if (mode === 'jobs' && k > 5) stride *= 2;
     for (var i = 0; i < Sim.AI_COUNT; i++) {
       var st = Sim.aiState(i, t);
       if (!st || !st.air) continue;
-      airborne++;                       // count them all, draw only some
-      if (i % stride) continue;
-      var c = st.c;
-      /* cheap reject on the leg's bounding box before any projection */
-      if (Math.max(c.A.lon, c.B.lon) + 6 < l0 || Math.min(c.A.lon, c.B.lon) - 6 > l1) continue;
-      if (Math.max(c.A.lat, c.B.lat) + 6 < latBot || Math.min(c.A.lat, c.B.lat) - 6 > latTop) continue;
-
+      air++;
+      if (i % stride || prefs.others !== 'all') continue;
       var x = sx(st.lon), y = sy(st.lat);
-      if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
-      var hue = carrierHue(i);
-
-      if (showRoutes) {
-        /* The arc only changes when the leg changes, so build it once and
-           hang it on the cached leg instead of re-slerping every frame. */
-        if (!c.path) {
-          c.path = [];
-          for (var q = 0; q <= 10; q++) c.path.push(Sim.gcPoint(c.A, c.B, q / 10));
-        }
-        cx.strokeStyle = 'hsla(' + hue + ',58%,60%,0.13)';
-        cx.lineWidth = 1;
-        cx.beginPath();
-        for (var r2 = 0; r2 < c.path.length; r2++) {
-          var pp = c.path[r2];
-          if (r2) cx.lineTo(sx(pp.lon), sy(pp.lat)); else cx.moveTo(sx(pp.lon), sy(pp.lat));
-        }
-        cx.stroke();
+      if (off(x, y, 20)) continue;
+      marks.push(x, y, heading(st.c.A, st.c.B, st.t, st));
+      if (prefs.routes && k > 26 && mode === 'map') {
+        g.strokeStyle = 'rgba(90,130,160,.28)'; g.lineWidth = 1;
+        map.arc(st.c.path || (st.c.path = arcOf(st.c.A, st.c.B, 14)), st.t, st.lon);
       }
-
-      var ahead = Sim.gcPoint(c.A, c.B, Math.min(1, st.t + 0.012));
-      var ang = Math.atan2(sy(ahead.lat) - y, sx(ahead.lon) - x);
-      var sz = acSize;
-      cx.save(); cx.translate(x, y); cx.rotate(ang);
-      cx.fillStyle = 'hsl(' + hue + ',54%,' + acLight + '%)';
-      cx.beginPath();
-      cx.moveTo(sz, 0); cx.lineTo(-sz * 0.7, sz * 0.6); cx.lineTo(-sz * 0.3, 0); cx.lineTo(-sz * 0.7, -sz * 0.6);
-      cx.closePath(); cx.fill();
-      cx.restore();
       if (k > 7) hits.push({ x: x, y: y, kind: 'ai', i: i, st: st });
     }
-    cx.globalAlpha = 1;
+    g.beginPath();
+    for (i = 0; i < marks.length; i += 3) mark(g, marks[i], marks[i + 1], marks[i + 2], size);
+    g.globalAlpha = mode === 'map' ? 1 : 0.6;
+    g.lineWidth = 1.6; g.strokeStyle = 'rgba(28,58,84,.75)'; g.lineJoin = 'round'; g.stroke(); g.fillStyle = '#fff'; g.fill();
+    g.globalAlpha = 1;
 
-    /* ---- airports ---- */
-    var labelMin = view.k < 7 ? 8 : view.k < 14 ? 6 : view.k < 30 ? 4 : 0;
-    AIRPORTS.forEach(function (a) {
-      var x = sx(a.lon), y = sy(a.lat);
-      if (x < -30 || y < -30 || x > W + 30 || y > H + 30) return;
-      if (a.w < labelMin) return;
+    /* ---- where you can pick jobs up ---- */
+    if (mode === 'jobs') drawJobs(g, k);
+
+    /* ---- airports; a yellow one is where another airline lives ---- */
+    var bases = {};
+    if (prefs.others !== 'none') Store.airlines().forEach(function (n) { (bases[n.home] = bases[n.home] || []).push(n); });
+    var floor = k < 5 ? 9 : k < 8 ? 7 : k < 14 ? 5 : k < 30 ? 4 : 0;
+    byWeight = byWeight || AIRPORTS.slice().sort(function (a, b) { return b.w - a.w; });
+    byWeight.forEach(function (a) {
       var home = a.code === S.home;
-      cx.strokeStyle = home ? '#2f6bff' : 'rgba(236,235,230,0.30)';
-      cx.lineWidth = home ? 1.6 : 1;
-      cx.beginPath(); cx.arc(x, y, home ? 7 : 3.2, 0, 6.2832); cx.stroke();
-      if (layers.labels && a.w >= labelMin + 1) {
-        cx.fillStyle = home ? '#8aa9ff' : 'rgba(236,235,230,0.68)';
-        cx.font = (home ? '600 ' : '') + '10px "DM Mono", monospace';
-        cx.fillText(a.code, x + 8, y + 3.5);
+      var base = !home && bases[a.code];
+      if (a.w < floor && !home && !(base && k > 3)) return;
+      var x = sx(a.lon), y = sy(a.lat);
+      if (off(x, y, 40)) return;
+      var ink = World.dark(t, a.lat, a.lon) ? '#e6eff8' : INK;
+      g.fillStyle = home ? GREEN : ink;
+      g.beginPath(); g.arc(x, y, home ? 5 : 2.4, 0, 6.2832); g.fill();
+      if (home) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke(); }
+      if (base) {
+        g.beginPath(); g.arc(x, y, 4.5, 0, 6.2832); g.fillStyle = YELLOW; g.fill(); g.strokeStyle = INK; g.lineWidth = 2; g.stroke();
+        hits.push({ x: x, y: y, kind: 'base', code: a.code, list: base });
+      }
+      if (!prefs.labels) return;
+      g.font = (home ? '800 13px' : '600 12px') + ' Figtree, sans-serif';
+      if (!map.room(x + 8, y, g.measureText(a.city).width + 6, home)) return;
+      g.fillStyle = ink; g.fillText(a.city, x + 9, y + 4);
+      if (base && k > 14 && mode === 'map') {
+        g.font = '600 11px Figtree, sans-serif'; var who = base[0].name + (base.length > 1 ? ' +' + (base.length - 1) : '');
+        if (map.room(x + 8, y + 14, g.measureText(who).width + 6)) { g.globalAlpha = 0.8; g.fillText(who, x + 9, y + 18); g.globalAlpha = 1; }
       }
     });
 
-    /* ---- other real carriers, straight from the server ----
-       Same two timestamps, same interpolation: the renderer cannot tell
-       a real player from a derived one. */
-    var others = Store.traffic();
-    for (var oi = 0; oi < others.length; oi++) {
-      var of = others[oi];
-      var op = Math.max(0, Math.min(1, (t - of.departAt) / (of.arriveAt - of.departAt)));
-      if (op <= 0 || op >= 1) continue;
-      var og = Sim.gcPoint(of.A, of.B, op);
-      var ox = sx(og.lon), oy = sy(og.lat);
-      if (ox < -20 || oy < -20 || ox > W + 20 || oy > H + 20) continue;
-      var oa = Sim.gcPoint(of.A, of.B, Math.min(1, op + 0.012));
-      var oang = Math.atan2(sy(oa.lat) - oy, sx(oa.lon) - ox);
-      cx.save(); cx.translate(ox, oy); cx.rotate(oang);
-      cx.fillStyle = '#ffd089';
-      cx.beginPath(); cx.moveTo(6, 0); cx.lineTo(-4.4, 4); cx.lineTo(-2, 0); cx.lineTo(-4.4, -4);
-      cx.closePath(); cx.fill(); cx.restore();
-      cx.strokeStyle = 'rgba(255,208,137,0.45)'; cx.lineWidth = 1;
-      cx.beginPath(); cx.arc(ox, oy, 7.5, 0, 6.2832); cx.stroke();
-      hits.push({ x: ox, y: oy, kind: 'other', f: of, t: op });
-    }
-
-    /* ---- your aircraft: same maths, louder paint ---- */
-    S.flights.forEach(function (f) {
-      var p = Sim.flightPos(f, t);
-      var x = sx(p.lon), y = sy(p.lat);
-      cx.strokeStyle = 'rgba(47,107,255,0.55)';
-      cx.lineWidth = 1.5;
-      cx.beginPath();
-      cx.moveTo(sx(p.A.lon), sy(p.A.lat));
-      for (var q = 1; q <= 14; q++) {
-        var g = Sim.gcPoint(p.A, p.B, q / 14);
-        cx.lineTo(sx(g.lon), sy(g.lat));
+    /* ---- computer airlines: drawn exactly like real ones ---- */
+    if (prefs.others !== 'none') Store.airlines().forEach(function (n) {
+      if (!n.npc) return;
+      var first = Sim.AI_COUNT + n.id.slice(4) * Sim.NPC_FLEET;
+      for (var i = first; i < first + n.fleet_size; i++) {
+        var st = Sim.aiState(i, t); if (!st || !st.air) continue;
+        air++;
+        var x = sx(st.lon), y = sy(st.lat); if (off(x, y, 20)) continue;
+        g.beginPath(); mark(g, x, y, heading(st.c.A, st.c.B, st.t, st), k < 5 ? 5 : 7.5);
+        g.lineWidth = 2.5; g.strokeStyle = INK; g.stroke(); g.fillStyle = YELLOW; g.fill();
+        hits.push({ x: x, y: y, kind: 'ai', i: i, st: st });
       }
-      cx.stroke();
-      var ah = Sim.gcPoint(p.A, p.B, Math.min(1, p.t + 0.01));
-      var ang = Math.atan2(sy(ah.lat) - y, sx(ah.lon) - x);
-      var pulse = 9 + Math.sin(Date.now() / 320) * 2.5;
-      cx.strokeStyle = 'rgba(47,107,255,0.5)'; cx.lineWidth = 1.2;
-      cx.beginPath(); cx.arc(x, y, pulse, 0, 6.2832); cx.stroke();
-      cx.save(); cx.translate(x, y); cx.rotate(ang);
-      cx.fillStyle = '#5b89ff';
-      cx.beginPath(); cx.moveTo(8, 0); cx.lineTo(-5.5, 5); cx.lineTo(-2.5, 0); cx.lineTo(-5.5, -5);
-      cx.closePath(); cx.fill(); cx.restore();
-      cx.fillStyle = '#ecebe6'; cx.font = '600 11px "DM Mono", monospace';
-      cx.fillText(f.acId, x + 12, y - 8);
+    });
+
+    /* ---- real carriers: same timestamps, same interpolation ---- */
+    if (prefs.others !== 'none') Store.traffic().forEach(function (f) {
+      if (t < f.departAt || t > f.arriveAt) return;
+      var p = Sim.flightPos(f, t), x = sx(p.lon), y = sy(p.lat);
+      if (off(x, y, 20)) return;
+      g.beginPath(); mark(g, x, y, heading(p.A, p.B, p.t, p), k < 5 ? 5 : 7.5);
+      g.lineWidth = 2.5; g.strokeStyle = INK; g.stroke(); g.fillStyle = YELLOW; g.fill();
+      hits.push({ x: x, y: y, kind: 'other', f: f });
+    });
+
+    /* ---- yours ---- */
+    S.flights.forEach(function (f) {
+      if (f.departAt > t) {                       // booked: where it goes next
+        g.strokeStyle = GREEN; g.globalAlpha = 0.6; g.lineWidth = 2; g.setLineDash([1, 6]); g.lineCap = 'round';
+        if (f.ferry) map.arc(arcs({ A: AIRPORT_BY_CODE[f.ferryFrom], B: AIRPORT_BY_CODE[f.from] }), 0, AIRPORT_BY_CODE[f.ferryFrom].lon);
+        map.arc(arcs({ A: AIRPORT_BY_CODE[f.from], B: AIRPORT_BY_CODE[f.to] }), 0, AIRPORT_BY_CODE[f.from].lon);
+        g.setLineDash([]); g.lineCap = 'butt'; g.globalAlpha = 1; return;
+      }
+      var p = Sim.flightPos(f, t), x = sx(p.lon), y = sy(p.lat);
+      if (!f.path) Object.defineProperty(f, 'path', { value: {} });          // not saved
+      var key = p.A.code + p.B.code, path = f.path[key] || (f.path[key] = arcOf(p.A, p.B, 40));
+      g.strokeStyle = GREEN; g.lineWidth = 2.5; if (p.empty) g.setLineDash([5, 6]);
+      map.arc(path, p.t, p.lon); g.setLineDash([]);
+      g.beginPath(); mark(g, x, y, heading(p.A, p.B, p.t, p), 11);
+      g.lineWidth = 4; g.strokeStyle = '#fff'; g.stroke(); g.fillStyle = GREEN; g.fill();
+      tag(g, x, y - 20, f.acId, GREEN, '#fff');
       hits.push({ x: x, y: y, kind: 'mine', f: f });
     });
-
-    el('hudCount').textContent = airborne.toLocaleString('en-GB') + ' aircraft airborne, ';
-    el('hudMine').textContent = S.flights.length;
-    el('hudClock').textContent = clock(t);
-  }
-
-  function resizeMap() {
-    if (!cv) return;
-    var r = cv.parentElement.getBoundingClientRect();
-    W = Math.max(10, r.width); H = Math.max(10, r.height);
-    dpr = Math.min(2, window.devicePixelRatio || 1);
-    cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + 'px'; cv.style.height = H + 'px';
-    cx = cv.getContext('2d');
-    lightKey = '';
-  }
-
-  function wireMap() {
-    var drag = null;
-    cv.addEventListener('pointerdown', function (e) {
-      drag = { x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy, moved: 0 };
-      cv.setPointerCapture(e.pointerId);
+    if (k > 3.4) parked(function (a, list) {
+      var x = sx(a.lon), y = sy(a.lat); if (off(x, y, 30)) return;
+      tag(g, x, y - 18, list.length > 1 ? list.length + ' aircraft' : list[0].id, YELLOW, INK);
     });
-    cv.addEventListener('pointermove', function (e) {
-      if (!drag) return;
-      var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-      drag.moved = Math.max(drag.moved, Math.abs(dx) + Math.abs(dy));
-      view.cx = drag.cx - dx / view.k;
-      view.cy = drag.cy + dy / view.k;
-      clampView();
-    });
-    cv.addEventListener('pointerup', function (e) {
-      var wasDrag = drag && drag.moved > 5;
-      drag = null;
-      if (wasDrag) return;
-      var r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
-      var best = null, bd = 16 * 16;
-      for (var i = 0; i < hits.length; i++) {
-        var h = hits[i], d = (h.x - mx) * (h.x - mx) + (h.y - my) * (h.y - my);
-        if (d < bd) { bd = d; best = h; }
-      }
-      sel = best;
-      renderSelection();
-    });
-    cv.addEventListener('wheel', function (e) {
-      e.preventDefault();
-      var r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
-      var lon = view.cx + (mx - W / 2) / view.k, myy = view.cy - (my - H / 2) / view.k;
-      var f = Math.exp(-e.deltaY * 0.0012);
-      view.k = Math.max(3.2, Math.min(260, view.k * f));
-      view.cx = lon - (mx - W / 2) / view.k;
-      view.cy = myy + (my - H / 2) / view.k;
-      clampView();
-    }, { passive: false });
+
+    put(el('hudCount'), num(air) + ' aircraft in the air');
+    put(el('hudClock'), clock(t) + ' UTC');
   }
-  function clampView() {
-    view.cx = Math.max(-35, Math.min(55, view.cx));
-    view.cy = Math.max(mercY(32), Math.min(mercY(70), view.cy));
-  }
-  function focusOn(lat, lon, k) {
-    view.cx = lon; view.cy = mercY(lat); if (k) view.k = k; clampView();
+  function parked(fn) {
+    var at = {};
+    S.fleet.forEach(function (a) { if (!Sim.onFlight(S, a.id)) { var c = Sim.whereIs(S, a).code; (at[c] = at[c] || []).push(a); } });
+    Object.keys(at).forEach(function (c) { fn(AIRPORT_BY_CODE[c], at[c]); });
   }
 
+  function drawJobs(g, k) {
+    var t = Sim.now(), seen = {};
+    crew().forEach(function (a) { var w = Sim.whereIs(S, a); if (!Sim.nextUp(S, a.id)) seen[w.code] = w; });
+    Object.keys(seen).forEach(function (c) {
+      if (!prefs.radius) return;
+      var a = seen[c]; a.ring = a.ring && a.ring.km === prefs.radius ? a.ring : { km: prefs.radius, pts: circle(a, prefs.radius) };
+      map.trace(a.ring.pts, 0, a.ring.pts[0].lon);
+      g.fillStyle = 'rgba(255,198,41,.16)'; g.fill();
+      g.strokeStyle = 'rgba(255,198,41,.95)'; g.lineWidth = 2; g.stroke();
+    });
+    var list = shown.slice(0, 60), hot = null;
+    list.forEach(function (m) {
+      if (m.o.id === lit) { hot = m; return; }
+      g.strokeStyle = World.dark(t, m.o.A.lat, m.o.A.lon) ? 'rgba(224,238,250,.42)' : 'rgba(20,40,60,.2)'; g.lineWidth = 1.2;
+      map.arc(m.o.arc || (m.o.arc = arcs(m.o)), 0, m.o.A.lon);
+    });
+    if (hot) {
+      var o = hot.o, q = hot.q;
+      if (q && q.ferry) { g.setLineDash([4, 6]); g.strokeStyle = YELLOW; g.lineWidth = 3; map.arc(arcOf(q.at, o.A, 16), 0, q.at.lon); g.setLineDash([]); }
+      g.strokeStyle = '#fff'; g.lineWidth = 6; map.arc(arcs(o), 0, o.A.lon);
+      g.strokeStyle = INK; g.lineWidth = 3; map.arc(arcs(o), 0, o.A.lon);
+      tag(g, map.sx(o.A.lon), map.sy(o.A.lat) + 18, o.A.code, YELLOW, INK);
+      tag(g, map.sx(o.B.lon), map.sy(o.B.lat) + 18, o.B.code, INK, '#fff');
+    }
+  }
+  var arcCache = {};
+  function arcs(o) { var c = o.A.code + o.B.code; return arcCache[c] || (arcCache[c] = arcOf(o.A, o.B, 32)); }
+
+  function tapMap(mx, my) {
+    var best = null, bd = 18 * 18;
+    hits.forEach(function (h) {
+      var d = (h.x - mx) * (h.x - mx) + (h.y - my) * (h.y - my);
+      if (d < bd) { bd = d; best = h; }
+    });
+    sel = best; renderSelection();
+  }
+
+  /* Keep whatever is being shown clear of the panels floating on the map. */
+  function padMap() {
+    var small = window.innerWidth <= 860, open = mode === 'jobs' || mode === 'fleet';
+    var left = open ? Math.min(el('panel-' + mode).offsetWidth + 50, window.innerWidth - 260) : 40;
+    map.pad = small ? { l: 20, r: 20, t: 76, b: open ? Math.round(window.innerHeight * 0.6) : 130 }
+                    : { l: left, r: 70, t: 100, b: 100 };
+  }
+  function frameFleet() {
+    padMap();
+    var pts = [];
+    crew().forEach(function (a) { pts = pts.concat(circle(Sim.whereIs(S, a), Math.max(prefs.radius, 250) * 1.5)); });
+    if (pts.length) map.fit(pts, 24);
+  }
+  function showFlight(f) {
+    if (mode === 'airport') setMode('map');
+    padMap();
+    map.fit([AIRPORT_BY_CODE[f.ferryFrom || f.from], AIRPORT_BY_CODE[f.from], AIRPORT_BY_CODE[f.to]], 20);
+    sel = { kind: 'mine', f: f }; renderSelection();
+  }
+
+  function hop(f) { return esc(AIRPORT_BY_CODE[f.from].city + ' to ' + AIRPORT_BY_CODE[f.to].city); }
+  function about(n) { return 'Level ' + n.level + ', ' + n.fleet_size + ' aircraft'; }
   function renderSelection() {
     var box = el('selBox');
-    if (!sel) { box.className = 'selbox'; box.innerHTML = ''; return; }
-    var t = Sim.now(), h = '';
-    if (sel.kind === 'ai') {
-      var c = sel.st.c, name = Sim.aiCarrier(sel.i);
-      h = '<button class="x" id="selX" aria-label="Close">×</button>' +
-          '<div class="sel-name">' + esc(name) + '</div>' +
-          '<div class="sel-sub"><span class="tag">' + esc(c.type.name) + '</span>' +
-          '<span class="muted">' + (c.type.seats ? c.type.seats + ' seats' : c.type.cargoT + ' t') + '</span></div>' +
-          '<div class="sel-route"><b>' + c.A.city + '</b> <span class="muted">(' + c.A.cc + ')</span> → <b>' + c.B.city + '</b> <span class="muted">(' + c.B.cc + ')</span></div>' +
-          '<div class="sel-bar"><div style="width:' + (sel.st.t * 100).toFixed(1) + '%"></div></div>' +
-          '<div class="sel-row"><span>Distance</span><b>' + Math.round(c.dist).toLocaleString('en-GB') + ' km</b></div>' +
-          '<div class="sel-row"><span>Lands in</span><b>' + dur(sel.st.eta) + '</b></div>' +
-          '<div class="sel-note">Another carrier. In a live game this is a real player.</div>';
-    } else if (sel.kind === 'other') {
-      var of2 = sel.f;
-      h = '<button class="x" id="selX" aria-label="Close">\u00d7</button>' +
-          '<div class="sel-name">' + esc(of2.carrier) + '</div>' +
-          '<div class="sel-sub"><span class="tag">' + esc(of2.type ? of2.type.name : 'Aircraft') + '</span>' +
-          '<span class="muted">real player</span></div>' +
-          '<div class="sel-route"><b>' + esc(of2.A.city) + '</b> \u2192 <b>' + esc(of2.B.city) + '</b></div>' +
-          '<div class="sel-bar"><div style="width:' + (sel.t * 100).toFixed(1) + '%"></div></div>' +
-          '<div class="sel-row"><span>Lands in</span><b>' + dur(of2.arriveAt - t) + '</b></div>' +
-          '<div class="sel-note">A live carrier on this server, read from aerovia_live_traffic.</div>';
-    } else {
-      var f = sel.f, p = Sim.flightPos(f, t);
-      h = '<button class="x" id="selX" aria-label="Close">×</button>' +
-          '<div class="sel-name">' + f.acId + ' <span class="muted">yours</span></div>' +
-          '<div class="sel-sub"><span class="tag mine">' + esc(AC_BY_ID[Sim.findAc(S, f.acId).type].name) + '</span></div>' +
-          '<div class="sel-route"><b>' + p.A.city + '</b> → <b>' + p.B.city + '</b></div>' +
-          '<div class="sel-bar mine"><div style="width:' + (p.t * 100).toFixed(1) + '%"></div></div>' +
-          '<div class="sel-row"><span>Pays</span><b class="good">' + money(f.pay - f.cost) + ' net</b></div>' +
-          '<div class="sel-row"><span>Lands in</span><b>' + dur(f.arriveAt - t) + '</b></div>';
+    if (sel && sel.kind === 'mine' && S.flights.indexOf(sel.f) < 0) {       // landed, or refreshed from the server
+      sel.f = S.flights.filter(function (f) { return f.id === sel.f.id; })[0]; if (!sel.f) sel = null;
     }
-    box.className = 'selbox show';
-    box.innerHTML = h;
-    var x = el('selX'); if (x) x.onclick = function () { sel = null; renderSelection(); };
-  }
-  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' })[c]; }); }
-
-  /* ====================================================================
-     SLOT BOARD
-     ================================================================== */
-  function renderBoard() {
-    var t = Sim.now();
-    var offers = Store.board(t, S.claims);
-    var rows = offers.map(function (o) {
-      var elig = Sim.availableAircraft(S, o);
-      var best = elig.sort(function (a, b) {
-        return AC_BY_ID[b.type].ratePerKm - AC_BY_ID[a.type].ratePerKm;
-      })[0];
-      /* Multiplayer: the server already priced this row against our fleet
-         and its figure is the one we will be paid, so show that. We must
-         not recompute it here -- a server row carries no load/urgency/
-         congestion, and multiplying by those undefineds yields NaN. */
-      var payNow, costNow;
-      if (Store.isRemote) {
-        var payTy = AC_BY_ID[best ? best.type : o.pricedFor];
-        payNow  = o.pay;
-        costNow = payTy ? Sim.flightCost(S, payTy, o.dist) : 0;
-      } else {
-        payNow  = best ? Sim.flightPay(S, o, AC_BY_ID[best.type]) : o.pay;
-        costNow = best ? Sim.flightCost(S, AC_BY_ID[best.type], o.dist) : 0;
-      }
-      var chip = o.state === 'mine' ? '<span class="chip mine">Yours</span>'
-               : o.state === 'gone' ? '<span class="chip gone">Taken</span>'
-               : o.cong > 6 ? '<span class="chip hot">Crowded −' + o.congDrop + '%</span>'
-               : o.urgent ? '<span class="chip urg">Rush +45%</span>'
-               : '<span class="chip open">Open</span>';
-      var sub = o.state === 'gone' ? 'Taken by ' + esc(o.rival)
-              : o.cargo ? (o.want.cargoT.toFixed(1) + ' t freight') : (o.want.seats + ' pax');
-      var btn = o.state === 'open'
-        ? (best ? '<button class="take" data-id="' + o.id + '">Accept</button>'
-                : '<button class="take" disabled title="No aircraft free that can reach it">—</button>')
-        : '<button class="take" disabled>—</button>';
-      return '<tr class="' + (o.state === 'gone' ? 'dim' : '') + '">' +
-        '<td class="pair"><b>' + o.A.code + ' → ' + o.B.code + '</b>' +
-        '<small>' + esc(o.A.city) + ' to ' + esc(o.B.city) + ' · ' + sub + '</small></td>' +
-        '<td class="num">' + o.dist.toLocaleString('en-GB') + ' km</td>' +
-        '<td class="num">' + esc(o.want.name) + '</td>' +
-        '<td class="num pay">' + money(payNow) + '</td>' +
-        '<td class="num ' + (best ? 'good' : 'muted') + '">' + (best ? money(payNow - costNow) : '—') + '</td>' +
-        '<td>' + chip + '</td><td class="act">' + btn + '</td></tr>';
-    }).join('');
-
-    /* Repainting on a timer swallows clicks: the node you pressed can be
-       replaced between mousedown and mouseup. Only touch the DOM when the
-       board has actually changed. */
-    var sig = offers.map(function (o) { return o.id + o.state; }).join('|') + '#' + S.fleet.length;
-    if (sig !== lastBoardSig) {
-      lastBoardSig = sig;
-      el('boardBody').innerHTML = rows;
-      Array.prototype.forEach.call(document.querySelectorAll('#boardBody .take[data-id]'), function (b) {
-        b.onclick = function () { doAccept(b.getAttribute('data-id')); };
-      });
+    if (!sel || ['airport', 'contracts', 'accounts', 'settings'].indexOf(mode) >= 0) { box.hidden = true; return; }
+    var X = '<button class="icon x" id="selX" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
+    if (sel.kind === 'base') {
+      box.hidden = false;
+      if (html(box, X + '<h3>' + esc(AIRPORT_BY_CODE[sel.code].city) + '</h3>' + sel.list.slice(0, 5).map(function (n) {
+        return '<p><b>' + esc(n.name) + '</b><br>' + about(n) + '</p>';
+      }).join('') + (sel.list.length > 5 ? '<p>And ' + (sel.list.length - 5) + ' more</p>' : ''))) el('selX').onclick = function () { sel = null; renderSelection(); };
+      return;
     }
-    el('boardWin').textContent = 'WINDOW ' + Sim.windowOf(t) + ' · ' + clock(t);
-    var free = Sim.availableAircraft(S, null).length;
-    el('boardFree').textContent = free + ' of ' + S.fleet.length + ' aircraft free';
-    Array.prototype.forEach.call(document.querySelectorAll('#boardBody .take[data-id]'), function (b) {
-      b.onclick = function () { doAccept(b.getAttribute('data-id')); };
-    });
-  }
-  function doAccept(id) {
-    Store.accept(id).then(function (res) {
-      var reg = res && res.aircraft ? res.aircraft.id : 'Aircraft';
-      toast(reg + ' is away', 'good');
-      renderAll();
-    }).catch(function (e) { toast(e.message, 'bad'); });
+    var t = Sim.now(), ai = sel.kind === 'ai' ? Sim.aiState(sel.i, t) : null;
+    if (ai && !ai.air) { sel = null; box.hidden = true; return; }
+    var f = sel.f, p = ai ? null : Sim.flightPos(f, t);
+    var A = ai ? ai.c.A : AIRPORT_BY_CODE[f.from], B = ai ? ai.c.B : AIRPORT_BY_CODE[f.to], left = ai ? ai.eta : f.arriveAt - t;
+    if (left <= 0) { sel = null; box.hidden = true; return; }
+    var ty = ai ? ai.c.type : sel.kind === 'mine' ? AC_BY_ID[Sim.findAc(S, f.acId).type] : f.type;
+    var who = ai ? Sim.aiCarrier(sel.i) : sel.kind === 'mine' ? f.acId : f.carrier;
+    box.hidden = false;
+    var own = ai ? sel.i >= Sim.AI_COUNT && Sim.npc(Sim.npcOf(sel.i)) : sel.kind === 'other' && Store.airlines().filter(function (n) { return n.name === f.carrier; })[0];
+    if (html(box, X +
+      '<h3>' + esc(who) + '</h3><p>' + esc(ty ? ty.name : 'Aircraft') + (own ? '<br>' + about(own) + ', based in ' + esc(AIRPORT_BY_CODE[own.home].city) : '') + '</p>' +
+      '<div class="hop"><b>' + esc(A.city) + '</b><i></i><b>' + esc(B.city) + '</b></div>' +
+      '<div class="bar"><i></i></div><p class="split"><span data-l></span>' +
+      (sel.kind === 'mine' ? '<b class="good">' + money(f.pay - f.cost) + '</b>' : '') + '</p>' +
+      (sel.kind === 'mine' && Sim.nextUp(S, f.acId) ? '<p>Then ' + hop(Sim.nextUp(S, f.acId)) + '</p>' : '')))
+      el('selX').onclick = function () { sel = null; renderSelection(); };
+    box.querySelector('.bar i').style.width = ((ai ? ai.t : p.whole) * 100).toFixed(1) + '%';
+    put(box.querySelector('[data-l]'), p && p.empty ? 'Flying empty to ' + A.city : 'Lands in ' + wait(left));
   }
 
   /* ====================================================================
-     HOME AIRPORT
+     JOBS
+     Rows are keyed by offer and patched in place, never rebuilt: replacing
+     a button between mousedown and mouseup swallows the click.
      ================================================================== */
-  var lastBoardSig = '';
-  var apCv, apCx, selBld = 'office';
+  var rows = {}, shown = [], held = false, only = null, showLocked = false;
 
-  /* The plan is not decoration: each block is sized and lit by the level of
-     the building it stands for, and the selected one is outlined. Upgrade
-     the fuel farm and you see another tank appear. */
-  function drawAirport() {
-    if (!apCv) return;
-    var r = apCv.parentElement.getBoundingClientRect();
-    var w = Math.max(10, r.width), h = Math.max(10, r.height);
-    var d = Math.min(2, window.devicePixelRatio || 1);
-    apCv.width = w * d; apCv.height = h * d;
-    apCv.style.width = w + 'px'; apCv.style.height = h + 'px';
-    var g = apCx = apCv.getContext('2d');
-    g.setTransform(d, 0, 0, d, 0, 0);
-    var mono = '"DM Mono", monospace';
+  function crew() {
+    var one = only && Sim.findAc(S, only);
+    return one ? [one] : S.fleet;
+  }
+  var WHY = { late: 'Closes before your aircraft is ready', range: 'Needs an aircraft with more range', shed: 'Needs a cargo shed at level 2', hold: 'Needs an aircraft that carries freight', seats: 'Needs an aircraft with seats' };
 
-    g.fillStyle = '#0e1117'; g.fillRect(0, 0, w, h);
-    g.fillStyle = '#141d17'; g.fillRect(0, h * 0.10, w, h * 0.86);   // airfield grass
-
-    var L = w * 0.05, R = w * 0.95, span = R - L;
-
-    /* ---- runway ---- */
-    var ry = h * 0.17, rh = Math.max(13, h * 0.062);
-    g.fillStyle = '#272c35'; g.fillRect(L, ry, span, rh);
-    g.strokeStyle = 'rgba(236,235,230,0.5)'; g.lineWidth = 2; g.setLineDash([18, 15]);
-    g.beginPath(); g.moveTo(L + 26, ry + rh / 2); g.lineTo(R - 26, ry + rh / 2); g.stroke();
-    g.setLineDash([]);
-    g.fillStyle = 'rgba(236,235,230,0.55)'; g.font = '600 10px ' + mono;
-    g.fillText('09', L + 4, ry + rh + 13); g.fillText('27', R - 18, ry + rh + 13);
-    g.fillStyle = 'rgba(255,214,150,0.45)';
-    for (var q = 1; q <= 7; q++) g.fillRect(L - 6 - q * 9, ry + rh / 2 - 1, 5, 2);
-
-    /* ---- taxiway ---- */
-    var ty = h * 0.335, th2 = Math.max(8, h * 0.032);
-    g.fillStyle = '#20252e'; g.fillRect(L + span * 0.06, ty, span * 0.88, th2);
-    g.fillStyle = '#20252e';
-    g.fillRect(L + span * 0.46, ry + rh, span * 0.055, ty - ry - rh);   // link to runway
-
-    /* ---- apron and stands ---- */
-    var ay = h * 0.44, ah = h * 0.235;
-    g.fillStyle = '#1b202a'; g.fillRect(L + span * 0.04, ay, span * 0.92, ah);
-
-    var stands = Sim.effect(S, 'stands');
-    var shown = Math.min(stands, 16);
-    var parked = S.fleet.filter(function (a) { return !Sim.onFlight(S, a.id); });
-    var aw = span * 0.92, ax = L + span * 0.04, gap = aw / shown;
-    var selG = selBld === 'gates';
-    if (selG) {
-      g.strokeStyle = '#2f6bff'; g.lineWidth = 1.5;
-      g.strokeRect(ax - 2, ay - 2, aw + 4, ah + 4);
-    }
-    for (var i = 0; i < shown; i++) {
-      var x = ax + gap * (i + 0.5);
-      g.strokeStyle = 'rgba(236,235,230,0.16)'; g.lineWidth = 1;
-      g.setLineDash([4, 4]);
-      g.beginPath(); g.moveTo(x, ay + 5); g.lineTo(x, ay + ah - 16); g.stroke();
-      g.setLineDash([]);
-      var ac = parked[i];
-      g.textAlign = 'center';
-      if (ac) {
-        var tyd = AC_BY_ID[ac.type];
-        var sc = Math.min(gap * 0.40, 20) * (0.62 + Math.min(1, tyd.speed / 900) * 0.55);
-        g.save(); g.translate(x, ay + ah * 0.45);
-        g.fillStyle = '#5b89ff';
-        g.beginPath();
-        g.moveTo(0, -sc * 0.95); g.lineTo(sc * 0.15, -sc * 0.2);
-        g.lineTo(sc * 0.95, sc * 0.08); g.lineTo(sc * 0.95, sc * 0.26);
-        g.lineTo(sc * 0.13, sc * 0.3); g.lineTo(sc * 0.09, sc * 0.72);
-        g.lineTo(sc * 0.4, sc * 0.9); g.lineTo(sc * 0.4, sc * 1.0);
-        g.lineTo(0, sc * 0.92); g.lineTo(-sc * 0.4, sc * 1.0);
-        g.lineTo(-sc * 0.4, sc * 0.9); g.lineTo(-sc * 0.09, sc * 0.72);
-        g.lineTo(-sc * 0.13, sc * 0.3); g.lineTo(-sc * 0.95, sc * 0.26);
-        g.lineTo(-sc * 0.95, sc * 0.08); g.lineTo(-sc * 0.15, -sc * 0.2);
-        g.closePath(); g.fill(); g.restore();
-        g.fillStyle = 'rgba(236,235,230,0.82)'; g.font = '9px ' + mono;
-        g.fillText(ac.id, x, ay + ah - 4);
-      } else {
-        g.fillStyle = 'rgba(236,235,230,0.26)'; g.font = '9px ' + mono;
-        g.fillText('0' + (i + 1), x, ay + ah - 4);
-      }
-      g.textAlign = 'left';
-    }
-
-    /* ---- terminal ---- */
-    var tby = h * 0.70, tbh = h * 0.07;
-    g.fillStyle = '#333b47'; g.fillRect(ax, tby, aw, tbh);
-    g.fillStyle = 'rgba(255,214,150,0.7)';
-    var wn = Math.floor(aw / 18);
-    for (var j = 0; j < wn; j++) g.fillRect(ax + 8 + j * 18, tby + tbh * 0.35, 7, 4);
-    g.fillStyle = 'rgba(236,235,230,0.9)'; g.font = '600 11px "Instrument Sans", sans-serif';
-    g.textAlign = 'right';
-    g.fillText(AIRPORT_BY_CODE[S.home].city + ' \u00b7 ' + S.home, ax + aw - 10, tby + tbh * 0.68);
-    g.textAlign = 'left';
-
-    /* ---- the upgradeable buildings, drawn to their level ---- */
-    var plots = [
-      { id:'office', name:'Office',     col:'#3a4250' },
-      { id:'hangar', name:'Hangar',     col:'#39414d' },
-      { id:'fuel',   name:'Fuel farm',  col:'#3d3a32' },
-      { id:'cargo',  name:'Cargo shed', col:'#36404a' }
-    ];
-    var by = h * 0.80, bh = h * 0.145, pw = aw / 4;
-    plots.forEach(function (p, n) {
-      var lv = S.buildings[p.id], max = BLD_BY_ID[p.id].levels.length;
-      var frac = lv / max;
-      var px = ax + n * pw + 7, pwd = pw - 14;
-      var ph = bh * (0.42 + frac * 0.58);
-      var py = by + bh - ph;
-      g.fillStyle = p.col; g.globalAlpha = 0.45 + frac * 0.55;
-      g.fillRect(px, py, pwd, ph);
-      g.globalAlpha = 1;
-
-      if (p.id === 'fuel') {                       // tanks, one per level
-        g.fillStyle = 'rgba(224,161,51,0.75)';
-        for (var tI = 0; tI < lv; tI++) {
-          var cxp = px + 11 + tI * 15;
-          if (cxp < px + pwd - 7) { g.beginPath(); g.arc(cxp, py + ph * 0.45, 5.5, 0, 6.2832); g.fill(); }
-        }
-      } else {                                      // lit windows, more per level
-        g.fillStyle = 'rgba(255,214,150,' + (0.35 + frac * 0.5) + ')';
-        var rowsN = Math.min(3, lv), perRow = Math.max(2, Math.floor(pwd / 15));
-        for (var rr = 0; rr < rowsN; rr++)
-          for (var cc2 = 0; cc2 < perRow; cc2++)
-            g.fillRect(px + 7 + cc2 * 14, py + 8 + rr * 11, 6, 4);
-      }
-      if (selBld === p.id) {
-        g.strokeStyle = '#2f6bff'; g.lineWidth = 1.5;
-        g.strokeRect(px - 2, py - 2, pwd + 4, ph + 4);
-      }
-      g.fillStyle = selBld === p.id ? '#8aa9ff' : 'rgba(236,235,230,0.6)';
-      g.font = '9.5px ' + mono;
-      g.fillText(p.name + ' ' + lv, px, by + bh + 12);
+  /* Match each job with the aircraft that would do it best: a free one that
+     earns most from where it stands, else the one that is free soonest. */
+  function match(o, t) {
+    var best = null, why = null;
+    crew().forEach(function (a) {
+      var no = Sim.unfit(S, o, a, prefs.radius);
+      if (no) { if (no !== 'far' && no !== 'booked') why = why || no; return; }
+      var q = Sim.quote(S, o, a);
+      q.free = Sim.isFree(S, a);
+      q.ready = q.free ? 0 : Sim.readyAt(S, a) - t;
+      if (!best || (q.free && !best.free) || (q.free === best.free && (q.free ? q.net > best.net : q.ready < best.ready))) best = q;
+    });
+    return best ? { o: o, q: best, why: '' } : why ? { o: o, q: null, why: WHY[why] } : null;
+  }
+  var SORT = {
+    rate: function (m) { return -m.q.net / m.q.dur; },
+    net:  function (m) { return -m.q.net; },
+    near: function (m) { return m.q.ferry * 1e5 + m.o.dist; },
+    time: function (m) { return m.q.dur; },
+    /* only in the large list, by its column heads */
+    from: function (m) { return m.o.A.city; }, to: function (m) { return m.o.B.city; }, dist: function (m) { return m.o.dist; },
+    ready: function (m) { return m.q.ready; }, close: function (m) { return Sim.closesAt(m.o.id); }
+  };
+  var SHORT = ['rate', 'net', 'near', 'time'], DOWN = { rate: 1, net: 1 };          // best first means high to low
+  function table() { return prefs.wide && window.innerWidth > 860; }
+  function order(a, b) {
+    var f = SORT[prefs.sort], x = f(a), y = f(b), d = typeof x === 'string' ? x.localeCompare(y) : x - y, big = table();
+    return (big ? 0 : b.q.free - a.q.free) || (big && prefs.flip ? -d : d) || (a.o.id < b.o.id ? -1 : 1);
+  }
+  function wanted(o) {
+    if (!prefs.wide) return true;
+    if (kind && (kind === 'freight') !== !!o.cargo) return false;
+    return !find || [o.A.city, o.B.city, o.A.code, o.B.code].some(function (x) { return x.toLowerCase().indexOf(find) >= 0; });
+  }
+  function drawWide() {
+    var on = !!prefs.wide, b = el('jobWide'), t = on ? 'Smaller job list' : 'Larger job list';
+    el('panel-jobs').classList.toggle('wide', on); document.body.classList.toggle('widejobs', on);
+    b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', t); b.title = t;
+    if (!table() && SHORT.indexOf(prefs.sort) < 0) prefs.sort = 'rate';
+    el('jobSort').value = prefs.sort; Drop.sync(el('jobSort'));
+    all('#jobKind button', function (x) { x.setAttribute('aria-pressed', x.getAttribute('data-kind') === kind); });
+    all('#jobHeads button', function (x) {
+      var k = x.getAttribute('data-sort'), me = k === prefs.sort;
+      x.className = (k === 'rate' ? 'c-rate ' : '') + (me ? (!!DOWN[k] === !!prefs.flip ? 'up' : 'down') : '');
+      x.setAttribute('aria-pressed', me);
     });
   }
 
-  function renderDepot() {
-    var lvl = Sim.levelOf(S.xp);
-    el('bldList').innerHTML = BUILDINGS.map(function (b) {
-      var cur = S.buildings[b.id], max = b.levels.length;
-      var pips = '';
-      for (var i = 0; i < max; i++) pips += '<i class="' + (i < cur ? 'on' : '') + '"></i>';
-      return '<button class="bld' + (b.id === selBld ? ' sel' : '') + '" data-b="' + b.id + '">' +
-             '<span>' + b.name + '</span><span class="pips">' + pips + '</span></button>';
-    }).join('');
-    Array.prototype.forEach.call(document.querySelectorAll('#bldList .bld'), function (btn) {
-      btn.onclick = function () { selBld = btn.getAttribute('data-b'); renderDepot(); };
+  function makeRow(o) {
+    var n = document.createElement('article');
+    n.className = 'job'; n.setAttribute('data-id', o.id);
+    n.innerHTML =
+      '<button class="go" data-see aria-label="Show ' + esc(o.A.city + ' to ' + o.B.city) + ' on the map">' +
+        '<span class="sign">' + o.A.code + '</span><span class="way"><i></i></span><span class="sign to">' + o.B.code + '</span>' +
+        '<span class="from">' + esc(o.A.city) + '</span><span class="dest">' + esc(o.B.city) + '</span></button>' +
+      '<div class="pay"><b data-p="net"></b><button class="btn fly" data-fly></button></div>' +
+      '<button class="cells" data-see><span><i class="sign">' + o.A.code + '</i><b>' + esc(o.A.city) + '</b><small data-p="first"></small></span>' +
+        '<span><i class="sign to">' + o.B.code + '</i><b>' + esc(o.B.city) + '</b><small data-p="tag"></small></span>' +
+        '<span data-p="dist"></span><span class="c-kind">' + (o.cargo ? 'Freight' : 'Passengers') + '</span><span data-p="time"></span>' +
+        '<span><b data-p="ac"></b><small data-p="when"></small></span><span data-p="left"></span><span class="c-rate" data-p="rate"></span></button>' +
+      '<p class="facts"><span data-p="facts"></span> <em data-p="note"></em></p>' +
+      '<p class="ferry" data-p="ferry"></p><div class="fuse"><i data-p="fuse"></i></div>';
+    var r = { el: n, btn: n.querySelector('[data-fly]'), p: {}, gone: 0 };
+    Array.prototype.forEach.call(n.querySelectorAll('[data-p]'), function (x) { r.p[x.getAttribute('data-p')] = x; });
+    return r;
+  }
+
+  function renderJobs() {
+    var t = Sim.now(), now = Date.now(), here = {}, locked = [], live = [], goneN = {};
+    Store.board(prefs.radius).forEach(function (o) {
+      if (o.state !== 'open') { goneN[o.id] = o; return; }
+      if (!wanted(o)) return;
+      var m = match(o, t); if (!m) return;
+      here[o.id] = m; (m.why ? locked : live).push(m);
+    });
+    live.sort(order);
+    var best = live.filter(function (m) { return m.q.free && m.q.net > 0; })
+                   .sort(function (a, b) { return SORT.rate(a) - SORT.rate(b); })[0];
+    locked.sort(function (a, b) { return a.o.dist - b.o.dist; });
+    shown = live;
+    var list = live.slice(0, 80).concat(showLocked ? locked.slice(0, 40) : []), want = {};
+
+    list.forEach(function (m) {
+      var o = m.o, q = m.q, r = rows[o.id] || (rows[o.id] = makeRow(o));
+      want[o.id] = 1;
+      var left = Sim.closesAt(o.id) - t, rival = o.rivalAt && o.rivalAt - t < 15000 * Sim.TIME_SCALE;
+      r.el.className = 'job' + (o.id === lit ? ' lit' : '') + (m.why ? ' no' : '') + (rival || left < 30000 * Sim.TIME_SCALE ? ' soon' : '');
+      put(r.p.net, q ? (q.net > 0 ? '+' : '') + money(q.net) : '');
+      r.p.net.className = q && q.net <= 0 ? 'bad' : '';
+      put(r.p.facts, Prefs.dist(o.dist) + ', ' + (o.cargo ? 'freight' : 'passengers') + (q ? ', ' + wait(q.dur) : ''));
+      put(r.p.note, rival ? 'A rival wants it' : m === best ? 'Best earner' : o.urgent ? 'Rush, pays 45% more' : '');
+      put(r.p.ferry, m.why || (!q.free ? q.ac.id + ' leaves in ' + wait(q.ready) + (q.ferry ? ', first ' + Prefs.dist(q.ferry) + ' empty from ' + q.at.city : '')
+        : q.ferry ? q.ac.id + ' flies ' + Prefs.dist(q.ferry) + ' empty from ' + q.at.city + ' first'
+        : S.fleet.length > 1 ? q.ac.id + ' is at this airport' : ''));
+      if (table()) {
+        put(r.p.tag, rival ? 'Rival waiting' : m === best ? 'Best earner' : o.urgent ? 'Rush, +45%' : ''); put(r.p.dist, Prefs.dist(o.dist)); put(r.p.left, wait(left));
+        put(r.p.first, q && q.ferry ? Prefs.dist(q.ferry) + ' empty' : '');
+        r.p.first.title = q && q.ferry ? r.p.ferry.textContent : '';
+        put(r.p.time, q ? wait(q.dur) : ''); put(r.p.rate, q ? money(q.net / (q.dur / Sim.TIME_SCALE / 60000)) : '');
+        put(r.p.ac, q ? q.ac.id : ''); put(r.p.when, !q ? m.why : q.free ? 'Ready' : 'In ' + wait(q.ready));
+      }
+      r.btn.hidden = !q; if (q) {
+        r.btn.disabled = false; r.ac = q.ac.id;
+        r.btn.classList.toggle('later', !q.free); put(r.btn, q.free ? 'Fly' : 'Fly next');
+      }
+      r.p.fuse.style.transform = 'scaleX(' + Math.max(0, Math.min(1, left / (2 * Sim.WINDOW_MS))).toFixed(3) + ')';
     });
 
-    var b = BLD_BY_ID[selBld], cur = S.buildings[selBld];
-    var rows = b.levels.map(function (L, i) {
-      var n = i + 1;
-      var state = n < cur ? 'done' : n === cur ? 'current' : 'future';
-      var right = n === cur ? '<span class="cur">CURRENT</span>'
-        : n > cur ? '<span class="cost">' + (L.cost ? money(L.cost) : '—') + '</span>' +
-                    '<span class="gate">FROM LEVEL ' + L.gate + '</span>'
-        : '';
-      return '<li class="' + state + '"><i>' + String(n).padStart(2, '0') + '</i>' +
-             '<span class="lab">' + L.label + '</span><span class="rt">' + right + '</span></li>';
-    }).join('');
+    /* what left the board says so for a moment, then goes */
+    Object.keys(rows).forEach(function (id) {
+      if (want[id]) return;
+      var r = rows[id], o = goneN[id];
+      if (o && !r.gone && o.state === 'gone') {
+        r.gone = now; r.el.className = 'job gone'; r.btn.hidden = true;
+        put(r.p.ferry, 'Taken by ' + o.rival); put(r.p.note, '');
+      }
+      if (r.gone && now - r.gone < 2400) return;
+      if (held && !here[id] && r.el.matches(':hover')) return;
+      r.el.remove(); delete rows[id];
+    });
+    /* re-order only while the pointer is elsewhere, so no Fly button moves
+       under someone's cursor */
+    var box = el('jobList'), prev = null;
+    list.forEach(function (m) {
+      var n = rows[m.o.id].el;
+      if (!n.parentNode) box.insertBefore(n, prev ? prev.nextSibling : box.firstChild);
+      else if (!held && (prev ? prev.nextElementSibling !== n : box.firstElementChild !== n)) box.insertBefore(n, prev ? prev.nextSibling : box.firstChild);
+      prev = n;
+    });
 
-    var next = b.levels[cur];
-    var can = next && lvl >= next.gate && S.cash >= next.cost;
-    var why = !next ? 'Top level reached'
-      : lvl < next.gate ? 'Needs level ' + next.gate
-      : S.cash < next.cost ? 'Needs ' + money(next.cost)
-      : 'Upgrade for ' + money(next.cost);
+    var ready = live.filter(function (m) { return m.q.free; }).length;
+    var full = crew().every(function (a) { return Sim.nextUp(S, a.id); });
+    put(el('jobSum'), !Store.boardReady() ? 'Loading jobs…'
+      : live.length ? live.length + (live.length === 1 ? ' job' : ' jobs') + (ready ? ' ready to fly' : ' to fly next') : '');
+    el('jobNone').hidden = !!live.length || !Store.boardReady();
+    var picky = prefs.wide && (kind || find);
+    put(el('jobNoneHead'), picky && !full ? 'No jobs match your filters' : full ? (crew().length > 1 ? 'Every aircraft has' : crew()[0].id + ' has') + ' a next flight' : 'No jobs here right now');
+    put(el('jobNoneTxt'), full ? 'You can plan another one as soon as that flight has left.' : picky ? 'Try another city, or show all jobs.' : 'New jobs are posted within ' + wait((Sim.windowOf(t) + 1) * Sim.WINDOW_MS - t) +
+      (prefs.radius < 500 ? '. You can also look further from your aircraft.' : '.'));
+    el('jobHeads').hidden = !live.length && !showLocked;
+    el('jobWider').hidden = full || prefs.radius >= 500;
+    el('jobLocked').hidden = !locked.length || full;
+    put(el('jobLocked'), showLocked ? 'Hide jobs you can’t fly yet' : 'Show ' + locked.length + ' you can’t fly yet');
 
-    el('bldDetail').innerHTML =
-      '<div class="eyebrow">BUILDING</div>' +
-      '<h2>' + b.name + '</h2>' +
-      '<div class="lvline"><span class="bar"><i style="width:' + (cur / b.levels.length * 100) + '%"></i></span>' +
-      '<span class="muted">Level ' + cur + ' / ' + b.levels.length + '</span></div>' +
-      '<p>' + b.blurb + '</p>' +
-      '<ul class="levels">' + rows + '</ul>' +
-      '<button class="btn accent wide" id="upBtn"' + (can ? '' : ' disabled') + '>' + why + '</button>';
-    var ub = el('upBtn');
-    if (ub && can) ub.onclick = function () {
-      Store.upgrade(selBld).then(function () {
-        toast(b.name + ' upgraded to level ' + S.buildings[selBld], 'good'); renderAll();
-      }).catch(function (e) { toast(e.message, 'bad'); });
+    /* which aircraft, once there is a choice */
+    var pick = el('jobCrew'); pick.hidden = S.fleet.length < 2;
+    html(pick, '<button data-ac="" aria-pressed="' + !only + '">All aircraft</button>' + S.fleet.map(function (a) {
+      return '<button data-ac="' + a.id + '" aria-pressed="' + (only === a.id) + '">' + a.id + ' <small>' + esc(Sim.whereIs(S, a).city) + '</small></button>';
+    }).join(''));
+  }
+
+  function clearRows() { Object.keys(rows).forEach(function (id) { rows[id].el.remove(); delete rows[id]; }); }
+  function setRadius(km) {
+    prefs.radius = km; savePrefs(); clearRows();
+    all('#jobRadius button', function (b) { b.setAttribute('aria-pressed', +b.getAttribute('data-km') === km); });
+    renderJobs(); frameFleet();
+  }
+  function setCrew(id) { only = id || null; clearRows(); renderJobs(); frameFleet(); }
+
+  function drawRadius() {
+    html(el('jobRadius'), RADII.map(function (r) {
+      return '<button data-km="' + r + '" aria-pressed="' + (r === prefs.radius) + '">' + (r ? Prefs.dist(r) : 'At airport') + '</button>';
+    }).join(''));
+  }
+  function wireJobs() {
+    drawRadius();
+    el('jobRadius').onclick = function (e) { var b = e.target.closest('button'); if (b) setRadius(+b.getAttribute('data-km')); };
+    el('jobCrew').onclick = function (e) { var b = e.target.closest('button'); if (b) setCrew(b.getAttribute('data-ac')); };
+    el('jobSort').value = SORT[prefs.sort] ? prefs.sort : (prefs.sort = 'rate');
+    el('jobSort').onchange = function () { prefs.sort = this.value; prefs.flip = false; savePrefs(); drawWide(); renderJobs(); };
+    Drop.wire(el('panel-jobs')); drawWide();
+    el('jobWide').onclick = function () {
+      prefs.wide = !prefs.wide; kind = find = el('jobFind').value = ''; savePrefs(); drawWide(); renderJobs(); frameFleet();
     };
-    drawAirport();
+    el('jobKind').onclick = function (e) { var b = e.target.closest('button'); if (b) { kind = b.getAttribute('data-kind'); drawWide(); renderJobs(); } };
+    el('jobFind').oninput = function () { find = this.value.trim().toLowerCase(); renderJobs(); };
+    el('jobHeads').onclick = function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      var k = b.getAttribute('data-sort'); prefs.flip = k === prefs.sort && !prefs.flip; prefs.sort = k;
+      savePrefs(); drawWide(); renderJobs();
+    };
+    el('jobWider').onclick = function () { setRadius(RADII[RADII.indexOf(prefs.radius) + 1]); };
+    el('jobLocked').onclick = function () { showLocked = !showLocked; renderJobs(); };
+    var box = el('jobList');
+    box.addEventListener('click', function (e) {
+      var n = e.target.closest('.job'), b = e.target.closest('[data-fly]'); if (!n) return;
+      var id = n.getAttribute('data-id'), r = rows[id]; if (!r || r.gone) return;
+      if (b) { if (!b.disabled) { b.disabled = true; fly(id, r.ac); } return; }
+      var m = shown.filter(function (x) { return x.o.id === id; })[0];
+      lit = id; renderJobs(); if (!m) return;
+      padMap(); map.fit([m.q.at, m.o.A, m.o.B], 45);
+    });
+    box.addEventListener('pointerover', function (e) {
+      if (e.pointerType !== 'mouse') return;
+      held = true; var n = e.target.closest('.job'); if (n) lit = n.getAttribute('data-id');
+    });
+    box.addEventListener('pointerleave', function () { held = false; });
+    box.addEventListener('focusin', function (e) { var n = e.target.closest('.job'); if (n) lit = n.getAttribute('data-id'); });
+  }
+  function fly(id, ac) {
+    Store.accept(id, ac).then(function (res) {
+      var m = shown.filter(function (x) { return x.o.id === id; })[0];
+      Prefs.play('sndFly'); if (prefs.msgFly) toast(ac + (m && !m.q.free ? ' flies next' : ' is off') + (m ? ' to ' + (m.q.ferry ? m.o.A.city + ', then ' : '') + m.o.B.city : ''), 'good');
+      if (rows[id]) { rows[id].el.remove(); delete rows[id]; }
+      if (lit === id) lit = null;
+      renderAll(); return res;
+    }).catch(function (e) { toast(e.message, 'bad'); renderAll(); });
   }
 
   /* ====================================================================
      FLEET
      ================================================================== */
-  function renderFleet() {
-    var t = Sim.now(), lvl = Sim.levelOf(S.xp);
-    el('fleetBody').innerHTML = S.fleet.map(function (a) {
-      var ty = AC_BY_ID[a.type], f = Sim.onFlight(S, a.id);
-      var status = f ? '<span class="chip mine">' + f.from + ' → ' + f.to + ' · ' + dur(f.arriveAt - t) + '</span>'
-        : a.freeAt > t ? '<span class="chip hot">Turnaround ' + dur(a.freeAt - t) + '</span>'
-        : '<span class="chip open">Ready at ' + (a.at || S.home) + '</span>';
-      return '<tr><td class="pair"><b>' + a.id + '</b><small>' + ty.name + ' · ' + ty.cls + '</small></td>' +
-             '<td class="num">' + (ty.seats ? ty.seats + ' seats' : ty.cargoT + ' t') + '</td>' +
-             '<td class="num">' + ty.speed + ' km/h</td>' +
-             '<td class="num">' + ty.range.toLocaleString('en-GB') + ' km</td>' +
-             '<td>' + status + '</td></tr>';
-    }).join('');
-    el('fleetCount').textContent = S.fleet.length + ' / ' + Sim.effect(S, 'stands') + ' stands used';
+  var shop = false;
+  function photo(id) {
+    var u = solid && Field.portrait(id);
+    return '<span class="photo">' + (u ? '<img alt="" src="' + u + '">' : '') + '</span>';
+  }
+  function carries(ty) { return ty.seats ? ty.seats + ' seats' : ty.cargoT + ' t freight'; }
 
-    el('marketBody').innerHTML = AIRCRAFT.map(function (ty) {
-      var locked = lvl < ty.minLevel, poor = S.cash < ty.price;
-      var noStand = S.fleet.length >= Sim.effect(S, 'stands');
-      var label = locked ? 'Level ' + ty.minLevel : noStand ? 'No stand' : poor ? money(ty.price) : 'Buy ' + money(ty.price);
-      return '<tr><td class="pair"><b>' + ty.name + '</b><small>' + ty.cls + ' · ' +
-             (ty.seats ? ty.seats + ' seats' : ty.cargoT + ' t') + '</small></td>' +
-             '<td class="num">' + ty.speed + ' km/h</td>' +
-             '<td class="num">' + ty.range.toLocaleString('en-GB') + ' km</td>' +
-             '<td class="num">' + (ty.ratePerKm - ty.burnPerKm).toFixed(2) + ' /km</td>' +
-             '<td class="num">' + money(ty.price) + '</td>' +
-             '<td class="act"><button class="take" data-t="' + ty.id + '"' +
-             (locked || poor || noStand ? ' disabled' : '') + '>' + label + '</button></td></tr>';
-    }).join('');
-    Array.prototype.forEach.call(document.querySelectorAll('#marketBody .take[data-t]'), function (b) {
-      b.onclick = function () {
-        Store.buy(b.getAttribute('data-t')).then(function () {
-          toast('Aircraft delivered to ' + S.home, 'good'); renderAll();
-        }).catch(function (e) { toast(e.message, 'bad'); });
-      };
+  function renderFleet() {
+    var t = Sim.now(), lvl = Sim.levelOf(S.xp), cap = Sim.effect(S, 'stands');
+    put(el('fleetSum'), S.fleet.length + ' of ' + cap + ' stands used');
+    el('fleetMine').setAttribute('aria-pressed', !shop); el('fleetShop').setAttribute('aria-pressed', shop);
+    var box = el('fleetList');
+    if (!shop) {
+      html(box, S.fleet.map(function (a) {
+        var ty = AC_BY_ID[a.type];
+        return '<article class="plane">' + photo(a.type) + '<div><h3>' + a.id + '</h3><p>' + ty.name + '</p>' +
+               '<p class="state" data-ac="' + a.id + '"></p><p class="then" hidden></p><div class="acts"><button class="btn" data-find="' + a.id + '"></button><button class="quiet" data-follow="' + a.id + '">Follow</button></div></div></article>';
+      }).join(''));
+      all('#fleetList .state', function (n) {
+        var a = Sim.findAc(S, n.getAttribute('data-ac')), f = Sim.onFlight(S, a.id), at = Sim.whereIs(S, a).city;
+        put(n, f ? 'Flying to ' + at + ', lands in ' + wait(f.arriveAt - t) : a.freeAt > t ? 'Turning round in ' + at + ', ready in ' + wait(a.freeAt - t) : 'Ready in ' + at);
+        n.className = 'state ' + (f ? 'air' : a.freeAt > t ? 'turn' : 'ready');
+        var next = Sim.nextUp(S, a.id), then = n.nextSibling, find = then.nextSibling.firstChild;
+        then.hidden = !next; put(then, next ? 'Then ' + AIRPORT_BY_CODE[next.from].city + ' to ' + AIRPORT_BY_CODE[next.to].city + ', leaves in ' + wait(next.departAt - t) : '');
+        if (!find.dataset.armed) { put(find, next ? 'Cancel next' : f || a.freeAt > t ? 'Plan next' : 'Find a job'); find.className = next ? 'quiet' : 'btn'; }
+        find.nextSibling.hidden = !f;
+      });
+      return;
+    }
+    html(box, AIRCRAFT.map(function (ty) {
+      var why = lvl < ty.minLevel ? 'Unlocks at level ' + ty.minLevel
+        : S.fleet.length >= cap ? 'No free stand. Upgrade your gates'
+        : S.cash < ty.price ? 'You need ' + money(ty.price - S.cash) + ' more' : '';
+      return '<article class="plane' + (why ? ' no' : '') + '">' + photo(ty.id) + '<div><h3>' + ty.name + '</h3>' +
+             '<p>' + carries(ty) + ', ' + Prefs.dist(ty.range) + ' range, ' + Prefs.speed(ty.speed) + '</p>' +
+             '<p class="state">' + (why || 'Earns about ' + money((ty.ratePerKm - ty.burnPerKm) * (prefs.units === 'mi' ? 1609 : 1000)) + ' per 1,000 ' + prefs.units) + '</p>' +
+             '<button class="btn" data-buy="' + ty.id + '"' + (why ? ' disabled' : '') + '>Buy for ' + money(ty.price) + '</button></div></article>';
+    }).join(''));
+  }
+  function wireFleet() {
+    el('fleetMine').onclick = function () { shop = false; renderFleet(); };
+    el('fleetShop').onclick = function () { shop = true; renderFleet(); };
+    el('fleetList').addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      var find = b.getAttribute('data-find'), follow = b.getAttribute('data-follow'), buy = b.getAttribute('data-buy');
+      if (follow) { var f = Sim.onFlight(S, follow); if (f) showFlight(f); }
+      if (find && Sim.nextUp(S, find)) {
+        Store.cancelNext(find).then(function () { toast('The next flight of ' + find + ' is cancelled'); renderAll(); })
+          .catch(function (x) { toast(x.message, 'bad'); renderAll(); });
+      } else if (find) { only = S.fleet.length > 1 ? find : null; setMode('jobs'); }
+      if (buy && sure(b, 'Click again to buy')) {
+        b.disabled = true;
+        Store.buy(buy).then(function () {
+          Prefs.play('sndBuy'); toast(AC_BY_ID[buy].name + ' delivered to ' + AIRPORT_BY_CODE[S.home].city, 'good'); shop = false; renderAll();
+        }).catch(function (x) { toast(x.message, 'bad'); b.disabled = false; });
+      }
+    });
+  }
+
+  /* ====================================================================
+     HOME AIRPORT
+     ================================================================== */
+  var bld = 'office';
+  function sizeField() {
+    if (!solid) return;
+    var small = window.innerWidth <= 860;
+    Field.resize(small ? { l: 0, r: 0, t: 60, b: Math.round(window.innerHeight * 0.42) } : { l: 10, r: 376, t: 70, b: 96 });
+  }
+  /* bld is a building, 'lots' for the overview of your land, or 'lot1' to
+     'lot6'. draft is what you are thinking of putting on an empty lot, and
+     peek is on while the airport shows something you have not paid for. */
+  var draft = '', peek = false;
+  function pickBld(id) {
+    if (id === bld && !draft && !peek && id !== 'lots') { Field.overview(); return; }        // a second click steps back
+    bld = id; draft = ''; peek = false; Field.select(id, true); renderAirport(); el('bldDetail').scrollTop = 0;
+    var on = el('bldList').querySelector('[aria-pressed=true]'), bar = el('bldList');
+    if (on) bar.scrollLeft = on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2;      // the bar slides on a phone
+  }
+  function lotNo() { return /^lot\d$/.test(bld) ? +bld.slice(3) - 1 : -1; }
+  function needs(x) {
+    return Sim.levelOf(S.xp) < x.gate ? 'Unlocks at level ' + x.gate : S.cash < x.cost ? 'You need ' + money(x.cost - S.cash) + ' more' : '';
+  }
+  function ladder(b, cur) {
+    return '<details' + (el('bldDetail').querySelector('details[open]') ? ' open' : '') + '><summary>All levels</summary><ol>' + b.levels.map(function (L, i) {
+      return '<li' + (i + 1 === cur ? ' class="on"' : '') + '><span>' + L.label + '</span><small>' +
+             (i + 1 < cur ? 'Done' : i + 1 === cur ? 'Current' : money(L.cost) + ', level ' + L.gate) + '</small></li>';
+    }).join('') + '</ol></details>';
+  }
+  function payBtn(x, words, act) {
+    var why = needs(x);
+    return '<button class="btn main" data-act="' + act + '"' + (why ? ' disabled' : '') + '>' + words + ' for ' + money(x.cost) + '</button>' + (why ? '<p class="why">' + why + '</p>' : '');
+  }
+  /* one building, what it does now and what comes next */
+  function card(b, cur, extra) {
+    var next = b.levels[cur];
+    return '<h2>' + b.name + '</h2><p>' + b.blurb + '</p>' + (extra || '') +
+      '<dl class="now"><div><dt>Now, level ' + cur + '</dt><dd>' + b.levels[cur - 1].label + '</dd></div>' +
+      (next ? '<div class="next"><dt>Next, level ' + (cur + 1) + '</dt><dd>' + next.label + '</dd></div>' : '') + '</dl>' +
+      (next ? (solid ? '<button class="quiet" data-act="peek" aria-pressed="' + peek + '">' + (peek ? 'Back to level ' + cur : 'See level ' + (cur + 1) + ' first') + '</button>' : '') + payBtn(next, 'Upgrade', 'upgrade')
+            : '<p class="why">This is as good as it gets.</p>') + ladder(b, cur);
+  }
+  function landRow(l, i) {
+    var b = l && l.b && LOT_BY_ID[l.b];
+    return '<button data-lot="' + (i + 1) + '"><span><b>' + (b ? b.name : 'Lot ' + (i + 1)) + '</b><small>' +
+           (b ? (l.b === 'hotel' && Sim.rent(S) >= Sim.lotFx(S, 'hotel') ? 'Money to collect' : 'Level ' + l.lv + ' of 3') : l ? 'Yours, ready to build on' : 'For sale') + '</small></span>' + ARROW + '</button>';
+  }
+  var ARROW = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 4.5 13 10l-5.5 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  function back(to, words) { return '<button class="back" data-back="' + to + '">' + ARROW + words + '</button>'; }
+  function landPanel() {
+    var own = Sim.landOwned(S), next = LAND_PRICES[own], n = lotNo(), l = S.lots[n], i, b;
+    if (n < 0) {
+      var rows = ''; for (i = 0; i < Sim.LOTS; i++) rows += landRow(S.lots[i], i);
+      return '<h2>Your land</h2><p>Six lots across the road. Buy one, then choose what to build. There are more buildings than lots, so pick what suits your airline.</p><div class="rows">' + rows + '</div>' +
+             (next ? '<p class="why">The next lot costs ' + money(next.cost) + (needs(next) ? '. ' + needs(next) : '') + '</p>' : '');
+    }
+    var top = back('lots', 'All lots');
+    if (!l) return top + '<h2>Lot ' + (n + 1) + '</h2><p>An empty field, for sale. Every next lot costs more, whichever one you pick.</p>' + payBtn(next, 'Buy this lot', 'buy');
+    if (l.b) {
+      b = LOT_BY_ID[l.b];
+      return top + card(b, l.lv, l.b === 'hotel' ? '<div class="safe"><span>In the safe<b id="safe"></b></span><button class="btn" data-act="collect">Collect</button></div>' : '') +
+             '<button class="quiet danger" data-act="clear">Tear down, get ' + money(Sim.refund(l)) + ' back</button>';
+    }
+    if (draft) {
+      b = LOT_BY_ID[draft];
+      return back('', 'All buildings') + '<h2>' + b.name + '</h2><p>' + b.blurb + '</p>' +
+             '<dl class="now"><div class="next"><dt>At level 1</dt><dd>' + b.levels[0].label + '</dd></div></dl>' + payBtn(b.levels[0], 'Build', 'build') + ladder(b, 0);
+    }
+    return top + '<h2>Lot ' + (n + 1) + '</h2><p>What do you want to build here? Pick one to see it stand on the lot.</p><div class="rows">' + LOT_BUILDINGS.map(function (b) {
+      var have = Sim.lotOf(S, b.id), x = b.levels[0], why = needs(x);
+      return '<button data-kind="' + b.id + '"' + (have ? ' disabled' : '') + '><span><b>' + b.name + '</b><small>' + (have ? 'You already have one' : x.label) + '</small></span><em' + (why ? ' class="no"' : '') + '>' +
+             (have ? '' : Sim.levelOf(S.xp) < x.gate ? 'Level ' + x.gate : money(x.cost)) + '</em></button>';
+    }).join('') + '</div>';
+  }
+  function renderAirport() {
+    var lvl = Sim.levelOf(S.xp), b = BLD_BY_ID[bld], own = Sim.landOwned(S), n = lotNo();
+    var empty = S.lots.some(function (l) { return l && !l.b; }), safe = Sim.lotFx(S, 'hotel') && Sim.rent(S) >= Sim.lotFx(S, 'hotel');
+    html(el('bldList'), BUILDINGS.map(function (x) {
+      var n = S.buildings[x.id], nx = x.levels[n], up = nx && lvl >= nx.gate && S.cash >= nx.cost;
+      return '<button data-b="' + x.id + '" aria-pressed="' + (x.id === bld) + '"><b>' + x.name + '</b><small>' +
+             (up ? 'Upgrade ready' : 'Level ' + n + ' of ' + x.levels.length) + '</small></button>';
+    }).join('') + '<button data-b="lots" aria-pressed="' + !b + '"><b>Land</b><small>' +
+      (safe ? 'Money to collect' : empty ? 'Ready to build' : LAND_PRICES[own] && !needs(LAND_PRICES[own]) ? 'Lot for sale' : own + ' of ' + Sim.LOTS + ' lots') + '</small></button>');
+    el('bldDetail').classList.toggle('land', !b);
+    html(el('bldDetail'), b ? card(b, S.buildings[bld]) : landPanel());
+    if (el('safe')) {
+      var r = Sim.rent(S), full = r >= Sim.lotFx(S, 'hotel') * HOTEL_HOURS;
+      put(el('safe'), money(r) + (full ? ', full' : '')); el('safe').closest('.safe').querySelector('button').disabled = r < 1;
+    }
+  }
+  function wireAirport() {
+    el('bldList').onclick = function (e) { var b = e.target.closest('button'); if (b) pickBld(b.getAttribute('data-b')); };
+    el('bldDetail').addEventListener('click', function (e) {
+      var t = e.target.closest('button'); if (!t) return;
+      var act = t.dataset.act, n = lotNo(), l = S.lots[n], kind = draft;
+      if (t.dataset.lot) { pickBld('lot' + t.dataset.lot); return; }
+      if (t.dataset.back !== undefined) { if (t.dataset.back) pickBld(t.dataset.back); else { draft = ''; Field.preview(null); renderAirport(); } return; }
+      if (t.dataset.kind) {
+        draft = t.dataset.kind; Field.preview({ id: bld, kind: draft, lv: 1, text: LOT_BY_ID[draft].name });
+        renderAirport(); el('bldDetail').scrollTop = 0; return;
+      }
+      if (act === 'peek') {
+        peek = !peek;
+        var lv = (l ? l.lv : S.buildings[bld]) + 1;
+        Field.preview(peek ? { id: bld, kind: l && l.b, lv: lv, text: 'Level ' + lv } : null); renderAirport(); return;
+      }
+      if (act === 'clear') {                              // always asks: half of what it cost is gone for good
+        if (!t.dataset.armed) { var was = t.textContent; t.dataset.armed = 1; t.textContent = 'Click again to tear it down'; setTimeout(function () { delete t.dataset.armed; t.textContent = was; }, 3500); return; }
+      } else if (act !== 'collect' && !sure(t, 'Click again to ' + act)) return;
+      var id = bld, got = act === 'collect' ? Sim.rent(S) : 0, gone = act === 'clear' && LOT_BY_ID[l.b].name;
+      t.disabled = true;
+      (n < 0 ? Store.upgrade(id) : Store.lot(n, act, act === 'build' ? kind : undefined)).then(function () {
+        var now = S.lots[n]; draft = ''; peek = false; Field.preview(null);
+        Prefs.play('sndBuy');
+        toast(n < 0 ? BLD_BY_ID[id].name + ' is now level ' + S.buildings[id] : act === 'buy' ? 'Lot ' + (n + 1) + ' is yours' : act === 'build' ? 'The ' + LOT_BY_ID[now.b].name.toLowerCase() + ' is open'
+          : act === 'collect' ? money(got) + ' collected' : act === 'clear' ? gone + ' torn down' : LOT_BY_ID[now.b].name + ' is now level ' + now.lv, 'good');
+        renderAll();
+      }).catch(function (x) { toast(x.message, 'bad'); t.disabled = false; renderAll(); });
     });
   }
 
@@ -630,107 +707,78 @@ var UI = (function () {
      CHROME
      ================================================================== */
   function renderHeader() {
-    var lvl = Sim.levelOf(S.xp);
-    var maxed = lvl >= Sim.MAX_LEVEL;
-    var cur = Sim.xpForLevel(lvl), nxt = Sim.xpForLevel(lvl + 1);
-    var pct = maxed ? 100 : Math.max(0, Math.min(100, (S.xp - cur) / (nxt - cur) * 100));
-    el('hCash').textContent = money(S.cash);
-    el('hLevel').textContent = lvl;
-    el('hXpBar').style.width = pct + '%';
-    el('hXpTxt').textContent = maxed ? 'Top level'
-      : Math.round(S.xp).toLocaleString('en-GB') + ' / ' + nxt.toLocaleString('en-GB') + ' XP';
-    el('hNet').textContent = money(S.cash + S.fleet.reduce(function (s, a) { return s + AC_BY_ID[a.type].price * 0.8; }, 0));
+    var lvl = Sim.levelOf(S.xp), top = lvl >= Sim.MAX_LEVEL;
+    /* level 1 starts from nothing, whatever the curve says */
+    var from = lvl === 1 ? 0 : Sim.xpForLevel(lvl), to = Sim.xpForLevel(lvl + 1);
+    var pct = top ? 100 : Math.max(0, Math.min(100, (S.xp - from) / (to - from) * 100));
+    put(el('hName'), S.carrier); put(el('hHome'), AIRPORT_BY_CODE[S.home].city);
+    put(el('hCash'), money(S.cash)); put(el('hLevel'), String(lvl));
+    el('hRing').style.setProperty('--p', pct.toFixed(1) + '%');
+    el('hRing').title = top ? 'Top level' : num(S.xp) + ' of ' + num(to) + ' XP to level ' + (lvl + 1);
+    put(el('hXp'), top ? 'Top level' : num(to - S.xp) + ' XP to level ' + (lvl + 1));
+    put(el('hNet'), money(S.cash + S.fleet.reduce(function (s, a) { return s + AC_BY_ID[a.type].price * 0.8; }, 0)));
   }
-  function renderStrip() {
-    var t = Sim.now();
-    if (!S.flights.length) {
-      el('stripBody').innerHTML = '<span class="muted">Nothing in the air. Take a slot from the board.</span>';
-      return;
-    }
-    el('stripBody').innerHTML = S.flights.slice().sort(function (a, b) { return a.arriveAt - b.arriveAt; })
-      .map(function (f) {
-        var p = Math.max(0, Math.min(1, (t - f.departAt) / (f.arriveAt - f.departAt)));
-        return '<button class="trip" data-ac="' + f.acId + '"><span class="reg">' + f.acId + '</span>' +
-          '<span class="rt">' + f.from + ' → ' + f.to + '</span>' +
-          '<span class="pb"><i style="width:' + (p * 100).toFixed(1) + '%"></i></span>' +
-          '<span class="eta">' + dur(f.arriveAt - t) + '</span>' +
-          '<span class="amt good">+' + money(f.pay - f.cost) + '</span></button>';
-      }).join('');
-    Array.prototype.forEach.call(document.querySelectorAll('#stripBody .trip'), function (b) {
-      b.onclick = function () {
-        var f = Sim.onFlight(S, b.getAttribute('data-ac'));
-        if (!f) return;
-        setMode('map');
-        var p = Sim.flightPos(f, Sim.now());
-        focusOn(p.lat, p.lon, 34);
-        sel = { kind: 'mine', f: f }; renderSelection();
-      };
+
+  function renderTrips() {
+    var t = Sim.now(), box = el('trips');
+    var idle = S.fleet.filter(function (a) { return Sim.isFree(S, a); });
+    box.hidden = mode === 'airport' && window.innerWidth <= 860;
+    var list = S.flights.filter(function (f) { return f.departAt <= t || !Sim.onFlight(S, f.acId); });
+    html(box, list.sort(function (a, b) { return a.arriveAt - b.arriveAt; }).map(function (f) {
+      return '<button data-f="' + esc(f.id) + '"><span class="top"><b>' + f.acId + '</b><em></em></span><span class="bar"><i></i></span>' +
+             '<span class="top"><span>' + AIRPORT_BY_CODE[f.from].city + ' to ' + AIRPORT_BY_CODE[f.to].city + '</span><b class="good">' + money(f.pay - f.cost) + '</b></span>' +
+             (f.departAt <= t && Sim.nextUp(S, f.acId) ? '<span class="then">Then ' + hop(Sim.nextUp(S, f.acId)) + '</span>' : '') + '</button>';
+    }).join('') + (idle.length && mode !== 'jobs' ? '<button class="idle" data-idle="' + idle[0].id + '"><b>' +
+      (idle.length > 1 ? idle.length + ' aircraft are waiting' : idle[0].id + ' is waiting in ' + esc(Sim.whereIs(S, idle[0]).city)) + '</b><span>Find a job</span></button>' : ''));
+    all('#trips [data-f]', function (b) {
+      var f = S.flights.filter(function (x) { return x.id === b.getAttribute('data-f'); })[0]; if (!f) return;
+      var p = Sim.flightPos(f, t);
+      b.querySelector('i').style.width = (p.whole * 100).toFixed(1) + '%';
+      put(b.querySelector('em'), f.departAt > t ? 'leaves in ' + wait(f.departAt - t) : p.empty ? 'flying to pick-up' : wait(f.arriveAt - t));
     });
   }
+
   function setMode(m) {
-    mode = m;
-    ['map', 'board', 'depot', 'fleet'].forEach(function (v) {
-      el('view-' + v).hidden = (v !== m);
-      var tb = el('tab-' + v);
-      if (tb) { tb.classList.toggle('on', v === m); tb.setAttribute('aria-selected', v === m); }
-    });
-    if (m === 'map') { resizeMap(); }
-    if (m === 'depot') drawAirport();
+    var was = mode; mode = m;
+    document.body.setAttribute('data-mode', m);
+    VIEWS.forEach(function (v) { el('tab-' + v).setAttribute('aria-current', v === m ? 'page' : 'false'); });
+    el('view-airport').hidden = m !== 'airport'; el('view-world').hidden = m === 'airport';
+    el('panel-jobs').hidden = m !== 'jobs'; el('panel-fleet').hidden = m !== 'fleet';
+    el('panel-accounts').hidden = m !== 'accounts'; el('panel-contracts').hidden = m !== 'contracts'; el('panel-settings').hidden = m !== 'settings';
+    if (m === 'settings' && was !== m) Settings.render();
+    if (m !== 'jobs') lit = null;
+    if (was === 'airport' && m !== was) { draft = ''; peek = false; Field.preview(null); }
+    held = false;
     renderAll();
+    if (m === 'airport') sizeField(); else {
+      if (was === 'airport') map.resize();
+      if (m === 'jobs') frameFleet(); else padMap();
+    }
   }
   function renderAll() {
-    renderHeader(); renderStrip();
-    if (mode === 'board') renderBoard();
-    if (mode === 'depot') renderDepot();
+    renderHeader(); renderTrips(); renderSelection();
+    if (mode === 'jobs') renderJobs();
+    if (mode === 'airport') renderAirport();
     if (mode === 'fleet') renderFleet();
+    if (mode === 'accounts') Accounts.refresh(S, true);
+    if (mode === 'contracts') Contracts.render(S);
     if (Store.mode === 'local') Sim.save(S);
   }
 
   /* ---- welcome back ---- */
   function showCatchUp(gapMs, events) {
+    if (!events.length || gapMs < 25000) return;
     var earned = events.reduce(function (s, e) { return s + (e.amount || 0); }, 0);
-    if (events.length === 0 || gapMs < 25000) return;
-    var byS = events.filter(function (e) { return e.by === 'scheduler'; }).length;
-    el('cuBody').innerHTML =
-      '<p>You were away <b>' + Math.round(gapMs / 60000) + ' real minutes</b>, which is <b>' +
-      Math.round(gapMs * Sim.TIME_SCALE / 3600000) + ' hours</b> in Aerovia.</p>' +
-      '<div class="cu-grid">' +
-      '<div><span>' + events.length + '</span>flights landed</div>' +
-      '<div><span class="good">' + money(earned) + '</span>earned</div>' +
-      '<div><span>' + byS + '</span>flown by schedulers</div></div>' +
-      '<p class="muted small">Nothing ran while you were gone. Arrival times were already written down when each flight departed, so the game simply read the clock and applied what was due.</p>';
-    el('catchup').hidden = false;
-  }
-
-  /* ====================================================================
-     ACCOUNT
-     ================================================================== */
-  /* Shows who you are, and nags a guest -- gently, once they have
-     something worth losing rather than the moment they arrive. */
-  function wireAccount() {
-    if (!Store.isRemote) return;
-    var box = el('acct');
-    box.hidden = false;
-    el('acctOut').onclick = function () {
-      Store.auth.signOut().then(function () { location.reload(); });
-    };
-    el('acctClaim').onclick = function () { Auth.openClaim(); };
-
-    Store.auth.user().then(function (u) {
-      if (!u) return;
-      var guest = !!u.is_anonymous;
-      el('acctWho').textContent = guest ? 'Guest' : (u.email || 'Signed in');
-      el('acctWho').classList.toggle('guest', guest);
-      el('acctClaim').hidden = !guest;
-      if (guest) el('acctWho').title =
-        'This airline lives on the server but only this browser can reach it. ' +
-        'Save it to sign in from anywhere.';
-    });
+    var auto = events.filter(function (e) { return e.by === 'scheduler'; }).length;
+    el('cuBody').innerHTML = '<p class="big good">' + money(earned) + '</p><p>' + events.length + (events.length === 1 ? ' flight' : ' flights') +
+      ' landed while you were away' + (auto ? ', ' + auto + ' of them planned by your schedulers' : '') + '.</p>';
+    el('catchup').hidden = false; el('cuClose').focus();
   }
 
   /* ====================================================================
      BOOT
      ================================================================== */
+  var closing = false;
   function begin() {
     return Store.init().then(function (state) {
       S = state;
@@ -738,77 +786,110 @@ var UI = (function () {
       return Store.settle().then(function (events) { startUp(gap, events); });
     });
   }
-
   function boot() {
-    /* Single player has nobody to be, so it starts straight away.
+    /* Single player has nobody to be: a first visit goes straight to
+       founding an airline, and later visits straight to the game.
        Multiplayer asks who you are first; Auth.start calls us back once
        there is both a session and an airline. */
     var first = Store.isRemote
       ? new Promise(function (go) { Auth.start(go); }).then(begin)
-      : begin();
+      : Sim.hasSave() ? begin()
+      : Start.open({ found: Store.found }).then(begin);
     first.catch(function (e) {
-      document.body.innerHTML =
-        '<div class="modal"><div class="card"><div class="eyebrow">COULD NOT START</div>' +
-        '<h2>Backend unreachable</h2><p>' + esc(e.message) + '</p>' +
-        '<p class="small muted">Remove the Supabase settings from index.html to play ' +
-        'the single-player build, which needs no server.</p></div></div>';
+      console.error(e);
+      document.body.innerHTML = '<div class="modal"><div class="card"><h2>The game could not start</h2><p>' + esc(e.message) +
+        '</p><p>Check your connection and reload the page.</p></div></div>';
     });
   }
 
   function startUp(gap, events) {
-    cv = el('map'); apCv = el('apron');
-    buildLights();
-    resizeMap(); wireMap();
-    focusOn(50.5, 12, 14);
-
-    ['map', 'board', 'depot', 'fleet'].forEach(function (v) {
-      el('tab-' + v).onclick = function () { setMode(v); };
-    });
-    el('cuClose').onclick = function () { el('catchup').hidden = true; };
-    if (Store.mode !== 'local') el('resetBtn').hidden = true;
-    wireAccount();
-    el('resetBtn').onclick = function () {
-      if (!el('resetBtn').dataset.armed) {
-        el('resetBtn').dataset.armed = '1';
-        el('resetBtn').textContent = 'Sure? Click again';
-        setTimeout(function () {
-          var b = el('resetBtn'); if (b) { delete b.dataset.armed; b.textContent = 'Reset airline'; }
-        }, 3000);
-        return;
+    map = World.create(el('map'), tapMap);
+    map.resize();
+    solid = Field.init(el('field'), el('fieldLab'), pickBld);
+    Field.use(S); el('noField').hidden = solid;
+    wireJobs(); wireFleet(); wireAirport();
+    var tools = { money: money, num: num, esc: esc, toast: toast }, get = function () { return S; };
+    Accounts.wire(el('panel-accounts'), tools, get);
+    Contracts.wire(el('conBody'), tools, get, renderAll);
+    Settings.wire(el('panel-settings'), tools, get, {
+      changed: function (k) {
+        if (k === 'units') drawRadius();
+        if (k === 'wide') { kind = find = el('jobFind').value = ''; drawWide(); }
+        syncLayers(); renderHeader();
+      },
+      replace: function (save) {             // null starts over
+        closing = true;                      // or the next frame would write the old one back
+        if (save) Sim.save(save); else Sim.reset();
+        location.reload();
       }
-      Sim.reset(); location.reload();
-    };
-    Array.prototype.forEach.call(document.querySelectorAll('[data-layer]'), function (b) {
-      b.onclick = function () {
-        var k = b.getAttribute('data-layer');
-        layers[k] = !layers[k];
-        b.classList.toggle('off', !layers[k]);
-        lightKey = '';
-      };
     });
-    window.addEventListener('resize', function () { resizeMap(); if (mode === 'depot') drawAirport(); });
+    el('menuAcc').onclick = function () { el('menu').open = false; setMode('accounts'); };
+    el('menuSet').onclick = function () { el('menu').open = false; setMode('settings'); };
+    VIEWS.forEach(function (v) { el('tab-' + v).onclick = function () { setMode(v); }; });
+    el('goWorld').onclick = function () { map.whole(AIRPORT_BY_CODE[S.home].lon); };
+    el('goHome').onclick = function () { padMap(); map.fit(circle(AIRPORT_BY_CODE[S.home], 700), 24); };
+    el('zoomIn').onclick = function () { map.zoom(1.6); };
+    el('zoomOut').onclick = function () { map.zoom(1 / 1.6); };
+    var syncLayers = function () { all('[data-layer]', function (b) { b.checked = !!prefs[b.getAttribute('data-layer')]; }); };
+    syncLayers();
+    all('[data-layer]', function (b) { b.onchange = function () { Prefs.set(b.getAttribute('data-layer'), b.checked); }; });
+    el('trips').onclick = function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      if (b.hasAttribute('data-idle')) { only = null; setMode('jobs'); return; }
+      var f = S.flights.filter(function (x) { return x.id === b.getAttribute('data-f'); })[0]; if (f) { if (f.departAt > Sim.now()) setMode('fleet'); else showFlight(f); }
+    };
+    el('cuClose').onclick = function () { el('catchup').hidden = true; };
+    document.addEventListener('pointerdown', function (e) {                  // menus close when you look away
+      all('details.pop[open]', function (d) { if (!d.contains(e.target)) d.open = false; });
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') return;
+      all('details.pop[open]', function (d) { d.open = false; }); el('catchup').hidden = true;
+      if (sel) { sel = null; renderSelection(); }
+    });
+    window.addEventListener('resize', function () { if (mode === 'airport') sizeField(); else { map.resize(); drawWide(); padMap(); } });
 
-    setMode('map');
+    setMode(prefs.open);
     showCatchUp(gap, events);
 
-    var lastResolve = 0, lastBoard = 0, lastChrome = 0;
+    var lastSettle = 0, lastDraw = 0, lastFrame = 0;
+    var settle = function () {
+      lastSettle = Date.now();
+      return Store.settle().then(function (ev) {
+        var mine = (ev || []).filter(function (e) { return e.by === 'you'; });
+        mine.forEach(function (e) {
+          var txt = (e.to ? e.ac + ' landed in ' + AIRPORT_BY_CODE[e.to].city : e.text) + (e.amount ? ', ' + money(e.amount) : '');
+          if (prefs.msgFly || !e.to) toast(txt, e.amount >= 0 && e.kind !== 'missed' ? 'good' : 'bad');
+          Prefs.notify(txt);
+        });
+        if (mine.length) Prefs.play('sndLand');
+        if (ev && ev.length) renderAll();
+      }).catch(function () { /* offline for a moment; the next one catches up */ });
+    };
+    /* Browsers stop drawing a page in the background or behind another window, so the clock that
+       counts play time also lands flights there. */
+    setInterval(function () { if (closing) return; Prefs.tick(); if (document.hidden || Date.now() - lastSettle > 9000) settle(); }, 5000);
     (function loop() {
+      if (closing) return;
       var n = Date.now();
-      if (mode === 'map') { drawMap(); if (sel) renderSelection(); }
-      if (n - lastResolve > (Store.mode === 'local' ? 1000 : 4000)) {
-        lastResolve = n;
-        Store.settle().then(function (ev) {
-          if (ev && ev.length) {
-            ev.forEach(function (e) {
-              if (e.by === 'you') toast(e.text + ', ' + money(e.amount), 'good');
-            });
-            renderAll();
-          }
-        }).catch(function () {});
+      if (prefs.saver && n - lastFrame < 120) { requestAnimationFrame(loop); return; }
+      lastFrame = n;
+      if (mode === 'airport') {
+        if (solid) Field.draw(Sim.now());
+        var home = AIRPORT_BY_CODE[S.home];
+        put(el('localTime'), clock(Field.hourAt(Sim.now(), home) * 3600000)); put(el('localCity'), home.city);
+      } else drawMap();
+      if (n - lastSettle > (Store.mode === 'local' ? 1000 : 4000)) {
+        settle();
       }
-      if (n - lastChrome > 500) { lastChrome = n; renderHeader(); renderStrip(); }
-      if (mode === 'board' && n - lastBoard > 2000) { lastBoard = n; renderBoard(); }
-      if (mode === 'fleet' && n - lastBoard > 1000) { lastBoard = n; renderFleet(); }
+      if (n - lastDraw > 250) {
+        lastDraw = n; renderHeader(); renderTrips(); renderSelection();
+        if (mode === 'jobs') renderJobs();
+        if (mode === 'fleet') renderFleet();
+        if (mode === 'airport') renderAirport();
+        if (mode === 'accounts') Accounts.refresh(S);
+        if (mode === 'contracts') Contracts.render(S);
+      }
       requestAnimationFrame(loop);
     })();
   }

@@ -25,7 +25,7 @@ var Start = (function () {
   function choose(a, fly) {
     chosen = a; say('');
     if (fly) map.fit([{ lat: a.lat + 7, lon: a.lon - 12 }, { lat: a.lat - 7, lon: a.lon + 12 }], 14);
-    el('startCity').innerHTML = '<b>' + esc(a.city) + '</b><span>' + size(a) + ' in ' + esc(country(a.cc)) + '</span>';
+    el('startCity').innerHTML = '<b>' + esc(a.city) + '</b><span>' + size(a) + ' in ' + esc(country(a.cc)) + ' · ' + Sim.firstHops(a) + ' destinations in range</span>';
     el('startGo').disabled = busy;
     el('startGo').textContent = 'Open ' + a.city + ' airport';
     Array.prototype.forEach.call(document.querySelectorAll('#startList button'), function (b) {

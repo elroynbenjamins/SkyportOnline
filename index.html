@@ -48,6 +48,7 @@
     <div class="filters">
     <div class="seg" id="jobRadius" role="group" aria-label="Distance from your aircraft to the pick-up"></div>
       <div class="seg more-only" id="jobKind" role="group" aria-label="Kind of job"><button data-kind="">All jobs</button><button data-kind="seats">Passengers</button><button data-kind="freight">Freight</button></div>
+      <div class="more-only job-options"><button id="jobHome" aria-pressed="false">To home</button><button id="jobProfit" aria-pressed="false">Profit only</button><button id="jobClear">Clear filters</button></div>
       <input class="more-only" id="jobFind" type="search" placeholder="City or code" aria-label="Find a city in these jobs" autocomplete="off">
     </div>
     <div class="sorter"><span id="jobSum" role="status"></span>
@@ -74,7 +75,7 @@
     <div class="title"><h1>Fleet</h1><span id="fleetSum"></span></div>
     <div class="seg"><button id="fleetMine">Your aircraft</button><button id="fleetShop">Buy an aircraft</button></div>
   </header>
-  <div class="scroll" id="fleetList"></div>
+  <div id="fleetPulse"></div><div class="scroll" id="fleetList"></div>
 </section>
 
 <!-- ============ ACCOUNTS ============ -->
@@ -107,6 +108,12 @@
   <div class="detail float" id="bldDetail"></div>
 </section>
 
+<section class="brief float" id="routeBrief" aria-label="Flight preview" hidden>
+  <div class="brief-head"><button id="backJobs" class="quiet">‹ Jobs</button><strong id="briefRoute"></strong><button class="btn" id="briefFly">Fly</button></div>
+  <p id="briefLeg"></p>
+  <dl><div><dt>Revenue</dt><dd id="briefPay"></dd></div><div><dt>Costs</dt><dd id="briefCost"></dd></div><div><dt>Net profit</dt><dd id="briefNet"></dd></div></dl>
+  <p id="briefTime" role="status"></p>
+</section>
 <div class="sel float" id="selBox" hidden></div>
 <div class="trips" id="trips"></div>
 </main>
@@ -140,7 +147,7 @@
 
 <aside class="guide float" id="flightGuide" aria-label="Getting started" hidden>
   <div class="guide-copy" aria-live="polite"><div class="guide-kicker"><span id="guideCount"></span><progress id="guideProgress" max="10" value="1" aria-label="Walkthrough progress"></progress></div><h2 id="guideTitle"></h2><p id="guideBody"></p></div>
-  <div class="guide-actions"><button class="btn" id="guideAction" type="button"></button><button class="quiet" id="guidePause" type="button">Pause guide</button></div>
+  <div id="guideLive" hidden></div><button id="guideRoute" hidden></button><div class="guide-actions"><button class="btn" id="guideAction" type="button"></button><button class="quiet" id="guidePause" type="button">Pause guide</button></div>
 </aside>
 <div class="toast" id="toast" role="status"></div>
 <div class="modal" id="catchup" role="dialog" aria-modal="true" aria-labelledby="cuTitle" hidden>
@@ -240,10 +247,10 @@
   <div class="startmap"><canvas id="startMap"></canvas></div>
   <form class="startbox float" id="startForm" autocomplete="off">
     <h1>Where will you open your airport?</h1>
-    <p>Your airport is built here, and your first aircraft starts looking for jobs from this city.</p>
-    <label class="fld"><span>Airline name</span>
+    <p>Choose your home base. Your first aircraft starts here.</p>
+    <label class="fld"><span>1. Name your airline</span>
       <input id="startName" maxlength="40" placeholder="Westermaat Air"></label>
-    <label class="fld"><span>Find a city</span>
+    <label class="fld"><span>2. Choose a home airport</span>
       <input id="startFind" type="search" placeholder="City, country or code"></label>
     <div class="startlist" id="startList"></div>
     <div class="startcity" id="startCity"><span>No city picked yet</span></div>

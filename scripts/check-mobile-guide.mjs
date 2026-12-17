@@ -39,6 +39,8 @@ try {
       await $('#startName').fill('Guide Test Airline');
       await $('#startFind').fill('Amsterdam');
       await $('#startList button').first().click();
+      await page.waitForTimeout(200);
+      await page.screenshot({path:path.join(root,'test-results',width+'-found.png')});
       await $('#startGo').click();
       await title('Welcome, airline manager');
       await $('#guideAction').click(); await title('Your world map');
@@ -59,25 +61,57 @@ try {
         await $('#jobWide').click(); assert.equal(await $('#panel-jobs').evaluate(n=>n.classList.contains('wide')),true);
         await $('#jobAdvanced').click();
         assert.equal(await $('#jobFind').isVisible(),true);
+        await $('#jobProfit').click();
+        assert.equal(await $('#jobList .pay b.bad').count(),0);
+        await $('#jobHome').click();
+        assert.ok(await $('#jobList .job:not(.gone) .dest').evaluateAll(nodes=>nodes.every(n=>n.textContent==='Amsterdam')));
+        await $('#jobClear').click();
+        assert.equal(await $('#jobHome').getAttribute('aria-pressed'),'false');
         await $('#jobAdvanced').click();
       }
+      const planned = $('#jobList .recommended .go').first();
+      await planned.waitFor(); await $('#guideRoute').click();
+      await $('#routeBrief').waitFor();
+      assert.match(await $('#briefRoute').innerText(), /[A-Z]{3} → [A-Z]{3}/);
+      assert.ok(await $('#briefFly').isEnabled());
+      await page.waitForTimeout(350);
+      await page.screenshot({path:path.join(root,'test-results',width+'-preview.png')});
+      await $('#backJobs').click();
+      await $('#panel-jobs').waitFor();
       // Merely visiting a later tab must not skip the actual dispatch.
       await $('#tab-fleet').click(); await title('Dispatch your first flight');
       await $('#guideAction').click();
-      await $('#jobList .fly:visible').first().click();
+      await $('#jobList .recommended .go').first().click(); await $('#briefFly').click();
       await title('Your aircraft is on its way');
       await page.reload(); await title('Grow your airline carefully');
+      await page.screenshot({path:path.join(root,'test-results',width+'-fleet.png')});
       await $('#guideAction').click(); await title('Get to know your airport');
       await $('#bldList [data-b=gates]').click(); await title('Buildings and facilities');
+      await page.screenshot({path:path.join(root,'test-results',width+'-airport.png')});
       await $('#guideAction').click(); await title('Contracts and reputation');
       await $('#guideAction').click();
       await page.waitForFunction(()=>['See your first earnings','Your airline is ready'].includes(document.querySelector('#guideTitle').textContent));
       if(await $('#guideTitle').textContent()==='See your first earnings') await page.clock.fastForward(20*60*1000);
       await title('Your airline is ready');
+      await page.screenshot({path:path.join(root,'test-results',width+'-arrival.png')});
       await $('#guideAction').click(); await $('#flightGuide').waitFor({state:'hidden'});
       await page.reload(); await $('#hCash').waitFor();
       await page.waitForFunction(()=>document.querySelector('#hCash').textContent.length>0);
       assert.equal(await $('#flightGuide').isHidden(),true);
+      await $('#tab-settings').click();
+      await $('[data-do=guide]').click();
+      await title('Welcome, airline manager');
+      await $('#guidePause').click();
+      await $('#flightGuide').waitFor({state:'hidden'});
+      if (mobile) {
+        await page.setViewportSize({width:height,height:width});
+        await $('#tab-jobs').click();
+        await $('#jobAdvanced').click();
+        await $('#jobFind').fill('Amsterdam');
+        await $('#jobClear').click();
+        await $('#jobAdvanced').click();
+        await page.screenshot({path:path.join(root,'test-results',width+'-landscape.png')});
+      }
       assert.deepEqual(errors,[],'no unhandled browser errors');
       console.log('PASS',width+'x'+height);
     } catch (e) {

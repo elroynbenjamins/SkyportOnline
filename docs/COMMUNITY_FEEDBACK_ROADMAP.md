@@ -23,10 +23,19 @@ Treat this as a durable source of ideas and validation questions. Do not impleme
 
 This is a repository/documentation review, not a deployment or end-to-end playtest. “Implemented” does not guarantee current production availability.
 
+## Long-term airline design and balance
+
+Owner direction, 17 December 2026: long-term progression, slower game pace and meaningful airline growth. See the detailed companion specifications:
+- [Long-term airline design](LONG_TERM_AIRLINE_DESIGN.md): recurring scheduled routes alongside exchange/contracts, aircraft cabins and service reputation, secondary bases, airport characteristics and facilities, airframe history and museum, events, arrival/departure boards, achievements/lifetime recap, onboarding, operations inbox, analytics and installable web app.
+- [Long-term economy, level progression and technical balance](LONG_TERM_BALANCE.md): current formula audit and worked example, clock candidates (8–12× versus current 60×, 10× initial experiment), independent offer refresh, bounded offline operations, target progression from first session to 8–12+ month legacy carrier, XP and asset gates, marginal ROI, demand/capacity, bonus caps, hotel/automation risks, cash recovery, deterministic simulation and telemetry, versioned technical architecture and rollout.
+
+These specifications refine implementation priorities, not external vote totals. No numeric balance recommendation is live or final. Complete P0 baseline simulation/telemetry and scheduler/market authority before deploying revised rates. Never retroactively reduce booked flight payouts, revoke assets, reset established airlines or introduce mandatory salaries/pay-to-win.
+
 ## Recommended delivery sequence
 
 | Priority | Candidate | Why now / acceptance signal |
 | --- | --- | --- |
+| P0.0 | Economy and progression baseline | Simulate clock, XP, prices, passive income and offline schedules together; establish calendar milestones before live changes. |
 | P0.1 | Online scheduler parity | Office purchase delivers advertised benefit online; deterministic catch-up, commission accounting and no duplicated claims or settlements. |
 | P0.2 | Market coverage & return-to-hub discovery | Players can reliably find meaningful routes and see ferry cost, distance toward hub, net earnings and ETA before choosing. |
 | P0.3 | Fleet planning & market UX | Extend one follow-up into safe bounded scheduling; quick filters, mobile usability and clear booking conflicts. |
@@ -35,10 +44,14 @@ This is a repository/documentation review, not a deployment or end-to-end playte
 | P1 parallel | Community feature board | Capture first-party suggestions, votes and threads early; link accepted feedback to development decisions. |
 | P1.1 | Contracts and economy validation | Verify live migrations; test realistic completion, net profit/hour, capacity and regional variety before adding tender auctions. |
 | P1.2 | Maintenance and used aircraft foundation | Wear/cycles/service economics, service scheduling and residual value before a resale marketplace. |
+| P1 parallel | Guided onboarding, handbook and telemetry | Short meaningful first session, action inbox, safe first-party progression measurement. |
 | P1.3 | Airport/fleet UX and balance | Unified bonus and operating-cost overview, building ROI, fleet groups, mobile fallback and maps. |
 | P1/P2 | Referrals and visiting aircraft | Reward meaningful new-player activity after balance validation; make airports feel multiplayer without changing capacity. |
+| P1/P2 | Scheduled airline routes and capacity | Permanent services alongside exchange and contracts; versioned timetable, bounded demand and atomic reservations. |
+| P2 | Cabin, reputation, secondary bases and collections | Distinct airline identity, stage-gated regional/global networks, crew/service and long-term airframe history. |
 | P2 | Airline team and personnel | Shared airline roles with safe membership migration; staged crew progression without salaries. |
 | P2 | Alliances, research, tenders and specializations | Add cooperative play and distinct business strategies on top of stable operations; order depends on player evidence. |
+| P2/P3 | World events, airport services and legacy | Opportunities rather than offline punishment; long-term achievements, museum and annual recap. |
 | P3 | Supply chains, multimodal feeders, world projects | Optional expansions; avoid bloating core airline gameplay. |
 
 P0/P1/P2/P3 are proposed priorities based on existing gaps, player friction, dependencies and votes; not promises or dates.

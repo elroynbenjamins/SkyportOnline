@@ -30,6 +30,7 @@ This is a repository/documentation review, not a deployment or end-to-end playte
 | P0.1 | Online scheduler parity | Office purchase delivers advertised benefit online; deterministic catch-up, commission accounting and no duplicated claims or settlements. |
 | P0.2 | Market coverage & return-to-hub discovery | Players can reliably find meaningful routes and see ferry cost, distance toward hub, net earnings and ETA before choosing. |
 | P0.3 | Fleet planning & market UX | Extend one follow-up into safe bounded scheduling; quick filters, mobile usability and clear booking conflicts. |
+| P1 parallel | Community feature board | Capture first-party suggestions, votes and threads early; link accepted feedback to development decisions. |
 | P1.1 | Contracts and economy validation | Verify live migrations; test realistic completion, net profit/hour, capacity and regional variety before adding tender auctions. |
 | P1.2 | Maintenance and used aircraft foundation | Wear/cycles/service economics, service scheduling and residual value before a resale marketplace. |
 | P1.3 | Airport/fleet UX and balance | Unified bonus and operating-cost overview, building ROI, fleet groups, mobile fallback and maps. |
@@ -136,7 +137,7 @@ Existing XP progress, level cap 40 and flight academy are not new work. Add cent
 **Priority:** P1/P2 · **Status:** Partial  
 **Source IDs (net votes):** #36 (5), #43 (5), #51 (4), #57 (4), #59 (4), #63 (4), #72 (4), #74 (4), #90 (3), #104 (3), #108 (3), #112 (2), #127 (2), #136 (2), #150 (1), #157 (0), #167 (-2).
 
-Existing accounts show scheduler commission category locally, ranking (up to 100), XP and notification preferences. Online fee handling currently maps fee to zero; reconcile actual charges when implementing server schedulers. Add forecast/breakdown, own rank, top airport competitors, accessible touch tooltips, clear result tags, less intrusive notifications and community link/localization. Later feature board with search, categories, moderation, comments/upvotes/deletion, polls and public statuses; staff permissions only with shared company model.
+Existing accounts show scheduler commission category locally, ranking (up to 100), XP and notification preferences. Online fee handling currently maps fee to zero; reconcile actual charges when implementing server schedulers. Add forecast/breakdown, own rank, top airport competitors, accessible touch tooltips, clear result tags, less intrusive notifications and community link/localization. Prioritize the dedicated first-party feature board in the early P1 parallel track below; staff permissions only with shared company model.
 
 ### Connected networks, feeder and multimodal operations
 
@@ -151,6 +152,16 @@ Existing train station is a passenger-pay bonus, not a rail simulation. Prefer a
 **Source IDs (net votes):** #95 (3), #113 (2), #142 (1).
 
 Investigate bounded passenger/cargo demand feedback and cooperative airport runway, terminal or regional connectivity projects. Recognize materials/logistics as well as cash contributions. Avoid a full factory/rail economy until the core flight loop is strong; keep regional projects appropriate to aviation.
+
+## First-party community feature board — early P1, parallel track
+
+**Owner request, 17 December 2026:** Build a native suggestions page/forum like Lastavia's feature board, so Aerovia players can influence development directly. [Implementation issue #228](https://github.com/elroynbenjamins/SkyportOnline/issues/228). This is a new first-party requirement, not an additional Lastavia vote entry. The current browser game has no dedicated community board identified in its navigation, frontend modules or migrations.
+
+**MVP experience:** Community → Feature board. Desktop list and pinned developer requests on the left, submission form on the right; stacked mobile layout. Open / Planned / Done / Declined / Mine tabs with counts, Top / New sorting, search and categories (features, balance, UI/QoL, bugs, other). Each request shows a reversible up/down vote, net score, airline name, real-world age, comments, expandable text and a stable share link. Add a title/description form, English and no-duplicates guidance, similar-request search, own-post management and discussion threads. Staff can pin, update status with reasons, link/merge duplicates and moderate reports. The board remains a feedback signal, not a binding popularity contest.
+
+**Security and delivery:** Private community tables and validated authenticated RPCs, one vote per airline/request, rate limits, atomic score updates, staff authorization independent of client flags, moderation audit, escaped plain text and safe public display fields. Guest access should remain welcoming while server-verified posting eligibility deters spam. No economy rewards or NPC votes; no public email/auth ID. Real-world timestamps independent of accelerated game time. Local-only play explains that a shared board requires online access. Test two-account concurrency, permissions, spam/XSS, deep links, mobile/desktop accessibility, and existing flight settlement unaffected before enabling production.
+
+**Later:** Comment likes, official polls and history, following/notifications, links to release notes and a general discussion forum if demand warrants. Any developer-imported proposals must be clearly staff-authored with zero votes; never represent Lastavia votes as Aerovia votes. Keep this early rather than waiting until alliances or late-game systems are ready.
 
 ## Architecture and acceptance gates
 

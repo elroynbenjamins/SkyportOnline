@@ -31,6 +31,10 @@ Owner direction, 17 December 2026: long-term progression, slower game pace and m
 
 These specifications refine implementation priorities, not external vote totals. No numeric balance recommendation is live or final. Complete P0 baseline simulation/telemetry and scheduler/market authority before deploying revised rates. Never retroactively reduce booked flight payouts, revoke assets, reset established airlines or introduce mandatory salaries/pay-to-win.
 
+## Visual identity and cosmetic progression
+
+Owner direction, 17 December 2026: make visual progression a permanent parallel track, from a recognizable starter airline to a unique international airport. See [visual progression and customization design](COSMETIC_PROGRESSION.md) for brand palettes, emblems, airline tags, liveries and individual aircraft, airport skins and decorations, manager suits and crew uniforms, earned collections, milestone ladder, supporter boundaries, rendering and permission design. Basic identity is available at founding; advanced visual sets unlock throughout career and mastery. Cosmetic style never changes economics, XP, capacity, personnel skill or role authority. Reuse procedural 3D rendering, separate decorative sockets from economic lots, and preserve operational building levels. P1 branding/liveries and starter decorations, P2 personnel outfits and showcases, P2/P3 deeper collections, events and legacy.
+
 ## Recommended delivery sequence
 
 | Priority | Candidate | Why now / acceptance signal |
@@ -40,6 +44,7 @@ These specifications refine implementation priorities, not external vote totals.
 | P0.2 | Market coverage & return-to-hub discovery | Players can reliably find meaningful routes and see ferry cost, distance toward hub, net earnings and ETA before choosing. |
 | P0.3 | Fleet planning & market UX | Extend one follow-up into safe bounded scheduling; quick filters, mobile usability and clear booking conflicts. |
 | P1 parallel | What's new panel | Publish shipped changes and show a nonintrusive unread release indicator. |
+| P1 parallel | Visual identity and starter cosmetics | Free brand/tag/emblem, aircraft livery studio, airport signage and early earned cosmetics; no operating bonuses. |
 | P1 parallel | Support page design | Optional cosmetic membership and one-time support; real payments gated on owner approval and verified billing. |
 | P1 parallel | Community feature board | Capture first-party suggestions, votes and threads early; link accepted feedback to development decisions. |
 | P1.1 | Contracts and economy validation | Verify live migrations; test realistic completion, net profit/hour, capacity and regional variety before adding tender auctions. |
@@ -48,6 +53,7 @@ These specifications refine implementation priorities, not external vote totals.
 | P1.3 | Airport/fleet UX and balance | Unified bonus and operating-cost overview, building ROI, fleet groups, mobile fallback and maps. |
 | P1/P2 | Referrals and visiting aircraft | Reward meaningful new-player activity after balance validation; make airports feel multiplayer without changing capacity. |
 | P1/P2 | Scheduled airline routes and capacity | Permanent services alongside exchange and contracts; versioned timetable, bounded demand and atomic reservations. |
+| P2 | Airport styles, uniforms and cosmetic collections | Earnable airport decoration, manager/crew appearance, public showcases and late-game legacy looks. |
 | P2 | Cabin, reputation, secondary bases and collections | Distinct airline identity, stage-gated regional/global networks, crew/service and long-term airframe history. |
 | P2 | Airline team and personnel | Shared airline roles with safe membership migration; staged crew progression without salaries. |
 | P2 | Alliances, research, tenders and specializations | Add cooperative play and distinct business strategies on top of stable operations; order depends on player evidence. |

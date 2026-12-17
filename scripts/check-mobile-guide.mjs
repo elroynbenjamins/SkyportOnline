@@ -69,8 +69,9 @@ try {
       await $('#guideAction').click(); await title('Get to know your airport');
       await $('#bldList [data-b=gates]').click(); await title('Buildings and facilities');
       await $('#guideAction').click(); await title('Contracts and reputation');
-      await $('#guideAction').click(); await title('See your first earnings');
-      await page.clock.fastForward(20*60*1000);
+      await $('#guideAction').click();
+      await page.waitForFunction(()=>['See your first earnings','Your airline is ready'].includes(document.querySelector('#guideTitle').textContent));
+      if(await $('#guideTitle').textContent()==='See your first earnings') await page.clock.fastForward(20*60*1000);
       await title('Your airline is ready');
       await $('#guideAction').click(); await $('#flightGuide').waitFor({state:'hidden'});
       await page.reload(); await $('#hCash').waitFor();

@@ -30,6 +30,8 @@ This is a repository/documentation review, not a deployment or end-to-end playte
 | P0.1 | Online scheduler parity | Office purchase delivers advertised benefit online; deterministic catch-up, commission accounting and no duplicated claims or settlements. |
 | P0.2 | Market coverage & return-to-hub discovery | Players can reliably find meaningful routes and see ferry cost, distance toward hub, net earnings and ETA before choosing. |
 | P0.3 | Fleet planning & market UX | Extend one follow-up into safe bounded scheduling; quick filters, mobile usability and clear booking conflicts. |
+| P1 parallel | What's new panel | Publish shipped changes and show a nonintrusive unread release indicator. |
+| P1 parallel | Support page design | Optional cosmetic membership and one-time support; real payments gated on owner approval and verified billing. |
 | P1 parallel | Community feature board | Capture first-party suggestions, votes and threads early; link accepted feedback to development decisions. |
 | P1.1 | Contracts and economy validation | Verify live migrations; test realistic completion, net profit/hour, capacity and regional variety before adding tender auctions. |
 | P1.2 | Maintenance and used aircraft foundation | Wear/cycles/service economics, service scheduling and residual value before a resale marketplace. |
@@ -162,6 +164,24 @@ Investigate bounded passenger/cargo demand feedback and cooperative airport runw
 **Security and delivery:** Private community tables and validated authenticated RPCs, one vote per airline/request, rate limits, atomic score updates, staff authorization independent of client flags, moderation audit, escaped plain text and safe public display fields. Guest access should remain welcoming while server-verified posting eligibility deters spam. No economy rewards or NPC votes; no public email/auth ID. Real-world timestamps independent of accelerated game time. Local-only play explains that a shared board requires online access. Test two-account concurrency, permissions, spam/XSS, deep links, mobile/desktop accessibility, and existing flight settlement unaffected before enabling production.
 
 **Later:** Comment likes, official polls and history, following/notifications, links to release notes and a general discussion forum if demand warrants. Any developer-imported proposals must be clearly staff-authored with zero votes; never represent Lastavia votes as Aerovia votes. Keep this early rather than waiting until alliances or late-game systems are ready.
+
+## Support Aerovia — optional monetization, P1 design / gated activation
+
+Owner reference, 17 December 2026: Lastavia supporter subscription and selectable one-time support. [Issue #229](https://github.com/elroynbenjamins/SkyportOnline/issues/229). Create an aviation-themed Support us page with proposed €2.99/month cosmetic membership and five one-time amounts (€5, €10, €15, €20, €25; default €10). Show a dynamic title, thank-you message and checkout amount. The one-time tiers provide the same non-gameplay thank-you heart.
+
+| One-time amount | Title | Message |
+| --- | --- | --- |
+| €5 | Boarding pass | A little lift for the next update. |
+| €10 | Full tank | Fuel for another night of development. |
+| €15 | Cleared for takeoff | Help the next feature leave the runway. |
+| €20 | Cruising altitude | Keep Aerovia flying a little further. |
+| €25 | First-class support | An extra boost for the skies we share. |
+
+Monthly perks: optional supporter star, company-color aircraft glow, cosmetic registration/liveries, illuminated airport sign and flag, supporter plaque, decorative mascot/ground staff and optional Discord role; preview cosmetics before purchase. Guestbook and extra decoration can follow. No gameplay perks, exclusive scheduling, essential history/alerts, vote weight, cash or efficiency advantages. Counts must reflect verified supporters only. Use hosted checkout with authenticated server-created sessions, verified idempotent webhooks, private entitlements and cancellation/refund reconciliation. Guest account claim preserves airline ownership. No real payment activation before owner review of pricing/provider, billing terms, tax/privacy/consumer obligations and sandbox tests. Don't copy withdrawal-waiver language blindly. Keep feature flag off by default; no billing integration identified in current main.
+
+## What's new — early P1 quick win
+
+Owner reference, 17 December 2026: small corner news popup with a release timeline. [Issue #230](https://github.com/elroynbenjamins/SkyportOnline/issues/230). Add a lightweight footer with current deployed version, News, Support us and Suggest something; mobile More-menu equivalents. News opens a compact bottom-right scrollable panel with current badge, version, date, headline and concise change bullets, older entries below, close/Escape and subtle unread marker. Respect light/dark theme, focus and small screens; avoid covering flight controls or repeating notifications. Use source-controlled release notes shipped by GitHub Pages and actual build version (package currently 0.1.0); never invent historic releases. Persist seen release ID via local preferences, with account sync optional later. No backend migration needed for initial notes. Link completed community requests to changelog entries when available.
 
 ## Architecture and acceptance gates
 

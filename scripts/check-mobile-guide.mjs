@@ -39,6 +39,7 @@ try {
       await $('#startName').fill('Guide Test Airline');
       await $('#startFind').fill('Amsterdam');
       await $('#startList button').first().click();
+      await page.screenshot({path:path.join(root,'test-results',width+'-found.png')});
       await $('#startGo').click();
       await title('Welcome, airline manager');
       await $('#guideAction').click(); await title('Your world map');
@@ -61,19 +62,30 @@ try {
         assert.equal(await $('#jobFind').isVisible(),true);
         await $('#jobAdvanced').click();
       }
+      const planned = $('#jobList .recommended .go').first();
+      await planned.click();
+      await $('#routeBrief').waitFor();
+      assert.match(await $('#briefRoute').innerText(), /[A-Z]{3} → [A-Z]{3}/);
+      assert.ok(await $('#briefFly').isEnabled());
+      await page.screenshot({path:path.join(root,'test-results',width+'-preview.png')});
+      await $('#backJobs').click();
+      await $('#panel-jobs').waitFor();
       // Merely visiting a later tab must not skip the actual dispatch.
       await $('#tab-fleet').click(); await title('Dispatch your first flight');
       await $('#guideAction').click();
-      await $('#jobList .fly:visible').first().click();
+      await $('#jobList .recommended .go').first().click(); await $('#briefFly').click();
       await title('Your aircraft is on its way');
       await page.reload(); await title('Grow your airline carefully');
+      await page.screenshot({path:path.join(root,'test-results',width+'-fleet.png')});
       await $('#guideAction').click(); await title('Get to know your airport');
       await $('#bldList [data-b=gates]').click(); await title('Buildings and facilities');
+      await page.screenshot({path:path.join(root,'test-results',width+'-airport.png')});
       await $('#guideAction').click(); await title('Contracts and reputation');
       await $('#guideAction').click();
       await page.waitForFunction(()=>['See your first earnings','Your airline is ready'].includes(document.querySelector('#guideTitle').textContent));
       if(await $('#guideTitle').textContent()==='See your first earnings') await page.clock.fastForward(20*60*1000);
       await title('Your airline is ready');
+      await page.screenshot({path:path.join(root,'test-results',width+'-arrival.png')});
       await $('#guideAction').click(); await $('#flightGuide').waitFor({state:'hidden'});
       await page.reload(); await $('#hCash').waitFor();
       await page.waitForFunction(()=>document.querySelector('#hCash').textContent.length>0);

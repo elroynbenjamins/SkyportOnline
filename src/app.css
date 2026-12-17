@@ -500,3 +500,79 @@ body{--guide-space:0px;--desk-top:calc(84px + var(--guide-space))}
   .startmap{display:none}.startbox{top:0}
   body{--airport-detail:clamp(90px,calc(34dvh - var(--guide-space) * .45),180px)}
 }
+
+/* Consistent surfaces for flight planning and the first-session coach. */
+.guide{border:0;border-left:4px solid var(--own);background:linear-gradient(112deg,color-mix(in srgb,var(--good) 8%,var(--paper)),var(--paper) 80%);box-shadow:0 3px 14px #06192f26}
+.guide-kicker{color:var(--good);letter-spacing:.025em}
+#guideLive{font-size:13px;font-weight:750;color:var(--good);line-height:1.35}
+.guide-target{outline:2px solid var(--good)!important;outline-offset:-2px}
+.brief{position:fixed;z-index:12;bottom:16px;left:50%;transform:translateX(-50%);width:min(490px,calc(100% - 20px));padding:14px 16px;border-radius:20px;display:grid;gap:8px}
+.brief-head,.brief dl{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.brief-head strong{font-size:19px;white-space:nowrap}
+.brief button{min-height:44px;padding:8px 14px}
+.brief .btn,.fly.guide-target{background:var(--own);color:white}
+.brief dl{background:var(--tint);border-radius:12px;padding:9px 12px}
+.brief dl div:last-child{text-align:right}
+.brief dd{font-size:16px;font-weight:800}
+.brief dt,.brief p{font-size:13px;color:var(--ink-2)}
+.brief .btn:disabled{background:var(--tint);color:var(--ink-2)}
+body.previewing :is(.trips,.sel,.tools,.hud){display:none!important}
+#fleetPulse{padding:10px 16px;background:var(--tint);font-size:13px;font-weight:700;color:var(--ink-2);white-space:pre-wrap}
+.photo{display:grid;place-items:center;min-width:0;background:radial-gradient(ellipse,var(--soft),var(--tint) 75%);border-radius:15px;overflow:hidden}
+.photo img{min-height:0;min-width:0}
+.photo span{font-size:40px;color:var(--ink-3)}
+.plane .acts .btn,.plane [data-buy]:enabled{background:var(--own);color:#fff}
+.startbox .fine{font-weight:700;text-align:center}
+@media(width<=860px){
+  .guide{gap:4px;padding:9px 12px}
+  .guide:has(#guideAction[hidden]) #guideLive{margin-top:5px}
+  .guide:has(#guideAction[hidden]) #guidePause{min-height:40px;top:-3px;position:relative}
+  .tabs button[aria-current=page]{background:color-mix(in srgb,var(--good) 12%,transparent)}
+  .brief{bottom:calc(var(--phone-bottom) + 10px);padding:10px 12px;gap:6px;max-height:calc(100dvh - var(--work-top) - var(--phone-bottom) - 20px);overflow:auto}
+  .brief-head strong{font-size:16px}.brief dd{font-size:14px}.brief button{padding-inline:10px}
+  .brief p,.brief dt{font-size:12px}
+  .panel,.panel.wide,.page{background:var(--tint)}
+  .panel header,.page .scroll{background:var(--paper)}
+  #panel-jobs .scroll,#fleetList{padding:8px 9px 16px;scroll-padding-block:10px}
+  .job,.plane{background:var(--paper);border:1px solid var(--line);border-radius:16px;box-shadow:0 2px 3px #10253a08;overflow:hidden}
+  .job+.job,.plane+.plane{margin-top:8px}
+  .job.lit{border-color:var(--rail-2)}
+  .job:has(.guide-target){border-color:var(--good)}
+  .job .go{grid-template-columns:1fr minmax(12px,.55fr) 1fr}
+  .job .from,.job .dest{width:100%;max-width:100%;overflow:hidden}
+  .job .dest{text-align:right}
+  .job .facts em{color:var(--good)}
+  .job.soon .facts em{color:var(--bad)}
+  .job .fuse{height:3px;bottom:0;left:14px;right:14px}
+  .startbox .fine{display:block;font-size:12px;margin-top:6px}
+  .startbox .startcity{flex-shrink:0;min-height:48px}
+  .startbox>*:not(.startlist){flex-shrink:0}
+  .startbox .startlist{min-height:96px}
+  .startbox .startcity span{font-size:12px}
+  .startbox .startcity b{font-size:17px}
+  .startbox .btn{min-height:46px;white-space:normal}
+  .page .seg{flex-wrap:wrap;border-radius:16px}
+  .page .seg button{flex:1 1 auto;padding-inline:5px}
+  .page .scroll{overflow-x:auto}
+  .page .set .quiet,.plane .btn,.detail .btn{white-space:normal}
+  .detail:not(.land)>p:first-of-type{display:block;font-size:13px}
+  #jobFind{font-size:16px}
+  #panel-jobs.advanced.wide{overflow-y:auto;display:block}
+  #panel-jobs.advanced.wide .scroll{overflow:visible}
+  #panel-jobs.advanced.wide .title{position:sticky;top:0;background:var(--paper)}
+}
+@media(width<=860px) and (height<=620px){
+  #panel-jobs,#panel-fleet,.page{overflow-y:auto;display:block}
+  #panel-jobs .scroll,#fleetList,.page .scroll{overflow:visible}
+  .startbox{top:18dvh}
+  .guide p{font-size:12px}
+}
+@media(width<=860px) and (height<=500px){
+  .startbox{top:0}
+  .guide{display:grid;grid-template-columns:1fr auto;max-height:32dvh;overflow:auto}
+  .guide-actions{grid-row:1/3;grid-column:2}
+  .guide:has(#guideAction[hidden]) .guide-actions{grid-row:auto;grid-column:auto}
+  .guide h2{font-size:14px}
+  .detail{height:30dvh;max-height:30dvh}
+  .dock{bottom:calc(var(--phone-bottom) + 30dvh)}
+}

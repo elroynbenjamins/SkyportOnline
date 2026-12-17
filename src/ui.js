@@ -104,7 +104,7 @@ var UI = (function () {
       var st = Sim.aiState(i, t);
       if (!st || !st.air) continue;
       air++;
-      if (i % stride || prefs.others !== 'all') continue;
+      if (preview || i % stride || prefs.others !== 'all') continue;
       var x = sx(st.lon), y = sy(st.lat);
       if (off(x, y, 20)) continue;
       marks.push(x, y, heading(st.c.A, st.c.B, st.t, st));
@@ -121,7 +121,7 @@ var UI = (function () {
     g.globalAlpha = 1;
 
     /* ---- where you can pick jobs up ---- */
-    if (mode === 'jobs') drawJobs(g, k);
+    if (mode === 'jobs' && !preview) drawJobs(g, k);
 
     /* ---- airports; a yellow one is where another airline lives ---- */
     var bases = {};
@@ -159,7 +159,7 @@ var UI = (function () {
       for (var i = first; i < first + n.fleet_size; i++) {
         var st = Sim.aiState(i, t); if (!st || !st.air) continue;
         air++;
-        if (phone() && i % 3) continue;
+        if (preview || (phone() && i % 3)) continue;
         var x = sx(st.lon), y = sy(st.lat); if (off(x, y, 20)) continue;
         g.beginPath(); mark(g, x, y, heading(st.c.A, st.c.B, st.t, st), k < 5 ? 5 : 7.5);
         g.lineWidth = 2.5; g.strokeStyle = INK; g.stroke(); g.fillStyle = YELLOW; g.fill();
@@ -177,6 +177,7 @@ var UI = (function () {
       hits.push({ x: x, y: y, kind: 'other', f: f });
     });
 
+    if (preview) drawJobs(g, k);
     /* ---- yours ---- */
     S.flights.forEach(function (f) {
       if (f.departAt > t) {                       // booked: where it goes next
@@ -219,7 +220,7 @@ var UI = (function () {
       g.fillStyle = 'rgba(255,198,41,.16)'; g.fill();
       g.strokeStyle = 'rgba(255,198,41,.95)'; g.lineWidth = 2; g.stroke();
     });
-    var list = shown.slice(0, 60), hot = null;
+    var list = preview ? [] : shown.slice(0, phone() ? 12 : 60), hot = preview && preview.match;
     list.forEach(function (m) {
       if (m.o.id === lit) { hot = m; return; }
       g.strokeStyle = World.dark(t, m.o.A.lat, m.o.A.lon) ? 'rgba(224,238,250,.42)' : 'rgba(20,40,60,.2)'; g.lineWidth = 1.2;
@@ -249,6 +250,11 @@ var UI = (function () {
   /* Keep whatever is being shown clear of the panels floating on the map. */
   function padMap() {
     var small = window.innerWidth <= 860, open = mode === 'jobs' || mode === 'fleet';
+    if (preview) {
+      map.pad = { l: 34, r: 34, t: el('flightGuide').hidden ? 90 : el('flightGuide').getBoundingClientRect().bottom + 34,
+        b: window.innerHeight - el('routeBrief').getBoundingClientRect().top + 40 };
+      return;
+    }
     var left = open ? Math.min(el('panel-' + mode).offsetWidth + 50, window.innerWidth - 260) : 40;
     var top = el('flightGuide').hidden ? 76 : el('flightGuide').getBoundingClientRect().bottom + 12;
     var panel = open && el('panel-' + mode), split = mode === 'jobs' && !jobWide();
@@ -310,6 +316,7 @@ var UI = (function () {
      Rows are keyed by offer and patched in place, never rebuilt: replacing
      a button between mousedown and mouseup swallows the click.
      ================================================================== */
+  var preview = null, recommended = null;
   var rows = {}, shown = [], held = false, only = null, showLocked = false, pendingFly = {};
 
   function crew() {
@@ -422,6 +429,7 @@ var UI = (function () {
         put(r.p.ac, q ? q.ac.id : ''); put(r.p.when, !q ? m.why : q.free ? 'Ready' : 'In ' + wait(q.ready));
       }
       r.btn.hidden = !q; if (q) {
+        r.btn.setAttribute('aria-label',(q.free ? 'Fly ' : 'Queue ') + o.A.city + ' to ' + o.B.city + ' with ' + q.ac.id);
         r.btn.disabled = !!pendingFly[q.ac.id]; r.ac = q.ac.id;
         r.btn.classList.toggle('later', !q.free); put(r.btn, q.free ? 'Fly' : 'Fly next');
       }
@@ -450,10 +458,17 @@ var UI = (function () {
       prev = n;
     });
 
+    recommended = live.slice(0, 80).filter(function (m) {
+      return m.q.free && m.q.net > 0 && !pendingFly[m.q.ac.id] && Sim.closesAt(m.o.id) > t;
+    }).sort(function (a,b) {
+      return Number(!!a.q.ferry) - Number(!!b.q.ferry) || SORT.rate(a) - SORT.rate(b);
+    })[0];
+    if (recommended) rows[recommended.o.id].el.classList.add('recommended');
+    if (preview) refreshBrief(here[preview.id]);
     var ready = live.filter(function (m) { return m.q.free; }).length;
     var full = crew().every(function (a) { return Sim.nextUp(S, a.id); });
     put(el('jobSum'), !Store.boardReady() ? 'Loading jobs…'
-      : live.length ? live.length + (live.length === 1 ? ' job' : ' jobs') + (ready ? ' ready to fly' : ' to fly next') : '');
+      : live.length ? (ready || live.length) + (ready ? ' ready to fly' : ' to fly next') : '');
     el('jobNone').hidden = !!live.length || !Store.boardReady();
     var picky = jobWide() && (kind || find);
     put(el('jobNoneHead'), picky && !full ? 'No jobs match your filters' : full ? (crew().length > 1 ? 'Every aircraft has' : crew()[0].id + ' has') + ' a next flight' : 'No jobs here right now');
@@ -484,7 +499,46 @@ var UI = (function () {
       return '<button data-km="' + r + '" aria-pressed="' + (r === prefs.radius) + '">' + (r ? Prefs.dist(r) : 'At airport') + '</button>';
     }).join(''));
   }
+  function closeBrief(focus) {
+    if (!preview) return;
+    var old = preview;
+    preview = null; lit = null;
+    document.body.classList.remove('previewing');
+    el('routeBrief').hidden = true;
+    el('panel-jobs').hidden = mode !== 'jobs';
+    padMap();
+    if (focus && mode === 'jobs') {
+      frameFleet();
+      var row = rows[old.id];
+      var target = row && !row.gone && row.el.querySelector(table() ? '.cells' : '.go');
+      (target || el('jobWide')).focus({preventScroll:true});
+    }
+  }
+  function refreshBrief(m) {
+    var b = el('briefFly'), t = Sim.now();
+    b.disabled = true;
+    if (!m || !m.q || m.q.ac.id !== preview.ac || Sim.closesAt(preview.id) <= t) {
+      put(el('briefTime'), 'Offer unavailable. Return to Jobs for a fresh quote.');
+      return;
+    }
+    var q = m.q, o = m.o;
+    preview.match = m;
+    put(el('briefRoute'), o.A.code + ' → ' + o.B.code);
+    put(el('briefLeg'), q.ac.id + ' · ' + (q.ferry ? Prefs.dist(q.ferry) + ' empty from ' + q.at.city + ' · ' : '') +
+        o.A.city + ' → ' + o.B.city + ' · ' + Prefs.dist(o.dist));
+    put(el('briefPay'), money(q.pay)); put(el('briefCost'), money(q.cost));
+    put(el('briefNet'), money(q.net)); el('briefNet').className = q.net > 0 ? 'good' : 'bad';
+    put(el('briefTime'), (q.free ? 'Ready now' : 'Departs in ' + wait(q.ready)) + ' · ' + wait(q.dur) + ' trip · Offer closes in ' + wait(Sim.closesAt(o.id) - t));
+    put(b, pendingFly[preview.ac] ? 'Booking…' : q.free ? 'Fly' : 'Fly next');
+    b.disabled = !!pendingFly[preview.ac];
+  }
   function wireJobs() {
+    el('backJobs').onclick = function () { closeBrief(true); };
+    el('briefFly').onclick = function () {
+      renderJobs();
+      if (!preview || this.disabled) return;
+      this.disabled = true; pendingFly[preview.ac] = true; fly(preview.id, preview.ac);
+    };
     drawRadius();
     el('jobRadius').onclick = function (e) { var b = e.target.closest('button'); if (b) setRadius(+b.getAttribute('data-km')); };
     el('jobCrew').onclick = function (e) { var b = e.target.closest('button'); if (b) setCrew(b.getAttribute('data-ac')); };
@@ -515,7 +569,13 @@ var UI = (function () {
       if (b) { if (!b.disabled && !pendingFly[r.ac]) { pendingFly[r.ac] = true; b.disabled = true; fly(id, r.ac); } return; }
       var m = shown.filter(function (x) { return x.o.id === id; })[0];
       lit = id; renderJobs(); if (!m) return;
-      if (phone() && jobWide()) setMode('map');
+      preview = { id:id, ac:m.q.ac.id, match:m };
+      sel = null; held = false;
+      el('panel-jobs').hidden = true;
+      el('routeBrief').hidden = false;
+      document.body.classList.add('previewing');
+      refreshBrief(m);
+      el('backJobs').focus({preventScroll:true});
       padMap(); map.fit([m.q.at, m.o.A, m.o.B], 45);
     });
     box.addEventListener('pointerover', function (e) {
@@ -531,6 +591,7 @@ var UI = (function () {
       var m = shown.filter(function (x) { return x.o.id === id; })[0];
       Prefs.play('sndFly'); if (prefs.msgFly) toast(ac + (m && !m.q.free ? ' flies next' : ' is off') + (m ? ' to ' + (m.q.ferry ? m.o.A.city + ', then ' : '') + m.o.B.city : ''), 'good');
       if (rows[id]) { rows[id].el.remove(); delete rows[id]; }
+      if (preview && preview.id === id) closeBrief(true);
       if (lit === id) lit = null;
       renderAll(); if (guide) guide.update('dispatch'); return res;
     }).catch(function (e) { delete pendingFly[ac]; toast(e.message, 'bad'); renderAll(); });
@@ -542,19 +603,22 @@ var UI = (function () {
   var shop = false;
   function photo(id) {
     var u = solid && Field.portrait(id);
-    return '<span class="photo">' + (u ? '<img alt="" src="' + u + '">' : '') + '</span>';
+    return '<span class="photo">' + (u ? '<img alt="" src="' + u + '">' : '<span aria-hidden="true">✈</span>') + '</span>';
   }
   function carries(ty) { return ty.seats ? ty.seats + ' seats' : ty.cargoT + ' t freight'; }
 
   function renderFleet() {
     var t = Sim.now(), lvl = Sim.levelOf(S.xp), cap = Sim.effect(S, 'stands');
+    var free = S.fleet.filter(function (a) { return Sim.isFree(S,a); }).length;
+    var flying = S.fleet.filter(function (a) { return Sim.onFlight(S,a.id); }).length;
+    put(el('fleetPulse'), free + ' ready   ·   ' + flying + ' flying   ·   ' + (S.fleet.length-free-flying) + ' preparing');
     put(el('fleetSum'), S.fleet.length + ' of ' + cap + ' stands used');
     el('fleetMine').setAttribute('aria-pressed', !shop); el('fleetShop').setAttribute('aria-pressed', shop);
     var box = el('fleetList');
     if (!shop) {
       html(box, S.fleet.map(function (a) {
         var ty = AC_BY_ID[a.type];
-        return '<article class="plane">' + photo(a.type) + '<div><h3>' + a.id + '</h3><p>' + ty.name + '</p>' +
+        return '<article class="plane">' + photo(a.type) + '<div><h3>' + a.id + '</h3><p>' + ty.name + ' · ' + carries(ty) + ' · ' + Prefs.dist(ty.range) + ' range</p>' +
                '<p class="state" data-ac="' + a.id + '"></p><p class="then" hidden></p><div class="acts"><button class="btn" data-find="' + a.id + '"></button><button class="quiet" data-follow="' + a.id + '">Follow</button></div></div></article>';
       }).join(''));
       all('#fleetList .state', function (n) {
@@ -757,6 +821,7 @@ var UI = (function () {
   }
 
   function setMode(m) {
+    closeBrief(false);
     var was = mode; mode = m;
     document.body.setAttribute('data-mode', m);
     VIEWS.forEach(function (v) { el('tab-' + v).setAttribute('aria-current', v === m ? 'page' : 'false'); });
@@ -866,10 +931,11 @@ var UI = (function () {
     });
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return;
+      if (preview) closeBrief(true);
       all('details.pop[open]', function (d) { d.open = false; }); el('catchup').hidden = true;
       if (sel) { sel = null; renderSelection(); }
     });
-    window.addEventListener('resize', function () { if (mode === 'airport') sizeField(); else { map.resize(); drawWide(); padMap(); } });
+    window.addEventListener('resize', function () { if (mode === 'airport') sizeField(); else { map.resize(); drawWide(); padMap(); if (preview) { var m = preview.match; map.fit([m.q.at,m.o.A,m.o.B],45); } } });
 
     function guideLayout() {
       var root = el('flightGuide'), space = root.hidden ? 0 : Math.ceil(root.getBoundingClientRect().height + 8);
@@ -879,11 +945,26 @@ var UI = (function () {
         if (mode === 'airport') sizeField(); else padMap();
       }
     }
+    function guideLive(step) {
+      var line = el('guideLive'), f = S.flights[0], msg = '';
+      if (step === 0) msg = S.home + ' · ' + S.fleet.length + ' aircraft' + ' · ' + money(S.cash);
+      if (step === 2 && mode === 'jobs' && !preview && Store.boardReady()) {
+        var m = recommended;
+        msg = m ? m.o.A.code + ' → ' + m.o.B.code + ' · +' + money(m.q.net) + ' · ' + wait(m.q.dur) :
+          (prefs.radius < 500 ? 'Try a wider pickup radius or wait for fresh jobs.' : 'Clear filters or wait for fresh jobs.');
+      }
+      if ((step === 3 || step === 8) && f) msg = f.acId + ' → ' + f.to + ' · ' + (f.arriveAt > Sim.now() ? 'Lands in ' + wait(f.arriveAt - Sim.now()) : 'Confirming arrival…');
+      if (step === 9) {
+        var entry = S.log.find(function (l) { return l.kind === 'flight'; });
+        if (entry) msg = 'Last flight · ' + money(entry.amount == null ? entry.pay - entry.cost : entry.amount) + ' net';
+      }
+      line.hidden = !msg; put(line,msg);
+    }
     function guideNavigate(m) {
       setMode(m);
       if (m === 'map') { padMap(); map.fit(circle(AIRPORT_BY_CODE[S.home], 700), 24); }
     }
-    guide = Guide.create(S, { state: get, mode: function () { return mode; }, navigate: guideNavigate, layout: guideLayout });
+    guide = Guide.create(S, { state: get, mode: function () { return mode; }, navigate: guideNavigate, layout: guideLayout, live: guideLive, preview: function () { return !!preview; } });
     if (window.ResizeObserver) new ResizeObserver(guideLayout).observe(el('flightGuide'));
     if (guide.initialView()) guideNavigate(guide.initialView()); else setMode(prefs.open);
     showCatchUp(gap, events);

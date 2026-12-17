@@ -80,6 +80,10 @@ World events use deterministic windows with versioned schedules and clear start/
 - Operations inbox: actionable categories idle aircraft, unassigned routes, maintenance, funds at risk, contracts expiring; acknowledge/snooze and compact summary. Optional suggestions based on verifiable net quotes, never automatically spend money. Route P&L, network heatmap, capacity utilization, runway/airport viability and marginal upgrade payback. Use existing Accounts ledger instead of a second wallet/stat system.
 - Responsive installable PWA, safe app shell/cache versioning, offline read-only shared state and explicit separate local play. Never queue offline purchases as if accepted or mix local saves with online money. User-controlled push/alerts only after opt-in. News, feature board and supporter page use existing issues; no paywalls on normal tools.
 
+## G. Visual progression and customization (P1 → P3)
+
+[Dedicated cosmetic design](COSMETIC_PROGRESSION.md) defines the collection, airline identity and tag, aircraft livery and individual overrides, functional building-level visuals, airport decoration sockets, manager suits and role-specific personnel uniforms. Give basic high-quality options at founding, then earn increasingly distinctive styles through settled-flight, destination, fleet, airport, contract, anniversary and mastery achievements. Keep all existing structural capabilities independent of cosmetics. Shared airline appearance requires explicit permission; personal avatar is per user. Reuse existing renderer, finite templates and cached previews; supporter looks remain optional and purely visual. Cosmetic progression is a long-term goal in its own right rather than a way to increase income.
+
 ## Delivery sequence / gates
 
 | Track | First playable result | Required foundation |

@@ -576,3 +576,29 @@ body.previewing :is(.trips,.sel,.tools,.hud){display:none!important}
   .detail{height:30dvh;max-height:30dvh}
   .dock{bottom:calc(var(--phone-bottom) + 30dvh)}
 }
+
+.job-options{display:flex;gap:6px;flex-wrap:wrap}
+.job-options button{background:var(--tint);padding:8px 12px;border-radius:20px;font-size:13px;font-weight:700;min-height:40px}
+.job-options [aria-pressed=true]{background:var(--own);color:white}
+#jobClear{color:var(--ink-2);background:transparent;text-decoration:underline}
+@media(width<=860px){.job-options button{padding-inline:9px;min-height:44px}}
+
+#guideRoute{display:block;color:var(--good);font-weight:750;font-size:13px;min-height:40px;padding:4px 0}
+#guideRoute:hover{text-decoration:underline}
+
+@media(width<=860px){
+  #panel-accounts .title{display:grid;grid-template-columns:1fr;gap:6px}
+  #panel-accounts .title .seg{flex-wrap:nowrap}
+  #panel-accounts .title .seg button{min-height:36px}
+  .local{background:#10263ed9;border-radius:12px;padding:6px 10px;display:flex;gap:8px;align-items:center;font-size:13px}
+  .local b{font-size:17px}
+  #startGo:enabled{background:var(--own);color:white;transition:none}
+  .guide:has(#guideAction[hidden]) #guideRoute{min-height:36px}
+  .guide:has(#guideAction[hidden]) #guidePause{padding-inline:9px}
+}
+@media(width<=860px) and (height<=620px){
+  .startbox .fld input{padding:9px 12px}
+  .startbox .startlist{min-height:68px}
+  .startbox h1{font-size:18px}
+  .startbox .startcity{min-height:38px}
+}

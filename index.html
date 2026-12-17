@@ -48,6 +48,7 @@
     <div class="filters">
     <div class="seg" id="jobRadius" role="group" aria-label="Distance from your aircraft to the pick-up"></div>
       <div class="seg more-only" id="jobKind" role="group" aria-label="Kind of job"><button data-kind="">All jobs</button><button data-kind="seats">Passengers</button><button data-kind="freight">Freight</button></div>
+      <div class="more-only job-options"><button id="jobHome" aria-pressed="false">To home</button><button id="jobProfit" aria-pressed="false">Profit only</button><button id="jobClear">Clear filters</button></div>
       <input class="more-only" id="jobFind" type="search" placeholder="City or code" aria-label="Find a city in these jobs" autocomplete="off">
     </div>
     <div class="sorter"><span id="jobSum" role="status"></span>
@@ -146,7 +147,7 @@
 
 <aside class="guide float" id="flightGuide" aria-label="Getting started" hidden>
   <div class="guide-copy" aria-live="polite"><div class="guide-kicker"><span id="guideCount"></span><progress id="guideProgress" max="10" value="1" aria-label="Walkthrough progress"></progress></div><h2 id="guideTitle"></h2><p id="guideBody"></p></div>
-  <div id="guideLive" hidden></div><div class="guide-actions"><button class="btn" id="guideAction" type="button"></button><button class="quiet" id="guidePause" type="button">Pause guide</button></div>
+  <div id="guideLive" hidden></div><button id="guideRoute" hidden></button><div class="guide-actions"><button class="btn" id="guideAction" type="button"></button><button class="quiet" id="guidePause" type="button">Pause guide</button></div>
 </aside>
 <div class="toast" id="toast" role="status"></div>
 <div class="modal" id="catchup" role="dialog" aria-modal="true" aria-labelledby="cuTitle" hidden>

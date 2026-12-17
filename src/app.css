@@ -423,11 +423,17 @@ body{--guide-space:0px;--desk-top:calc(84px + var(--guide-space))}
   .guide-actions{gap:6px;justify-content:flex-end}
   .guide-actions button{min-height:40px;padding:5px 12px;font-size:12px}
   .guide-actions #guidePause{background:transparent;color:var(--ink-2);text-decoration:underline;text-underline-offset:2px}
+  .guide:has(#guideAction[hidden]){display:block}
+  .guide:has(#guideAction[hidden]) .guide-kicker{padding-right:84px}
+  .guide:has(#guideAction[hidden]) progress{display:none}
+  .guide:has(#guideAction[hidden]) .guide-actions{position:absolute;top:0;right:3px}
+  .guide:has(#guideAction[hidden]) #guidePause{min-height:32px;padding:3px 6px;font-size:11px}
+  .guide:has(#guideAction[hidden]) .guide-copy{padding-top:2px}
   .panel{bottom:var(--phone-bottom);min-height:0;max-height:calc(100dvh - var(--work-top) - var(--phone-bottom));width:auto;overflow:hidden}
   #panel-jobs:not(.wide){height:max(150px,min(58dvh,calc(100dvh - var(--work-top) - var(--phone-bottom) - 96px)));top:auto}
   #panel-jobs.wide,#panel-fleet,.page{top:var(--work-top);bottom:var(--phone-bottom);left:0;right:0;height:auto;border-radius:16px 16px 0 0}
   #panel-jobs.wide .more-only{display:none}
-  #panel-jobs.wide #jobAdvanced{display:block;min-height:36px;font-size:13px;padding:5px 12px;justify-self:start}
+  #panel-jobs.wide #jobAdvanced{display:block;min-height:44px;font-size:13px;padding:5px 12px;margin-left:auto}
   #panel-jobs.wide.advanced .more-only{display:flex}
   #panel-jobs.wide.advanced #jobFind{display:block}
   #panel-jobs .filters{gap:6px}

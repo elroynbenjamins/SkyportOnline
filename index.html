@@ -41,12 +41,12 @@
 <section class="panel float" id="panel-jobs" aria-label="Jobs" hidden>
   <header>
     <div class="title"><h1>Flight jobs</h1>
+      <button class="quiet" id="jobAdvanced" type="button" aria-expanded="false">Filters</button>
       <button class="icon grow" id="jobWide"><svg viewBox="0 0 24 24"><path class="out" d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/><path class="in" d="M20 10h-6V4M14 10l6-6M4 14h6v6M10 14l-6 6"/></svg></button></div>
     <div class="crew" id="jobCrew" role="group" aria-label="Aircraft" hidden></div>
     <p class="label">Pick up within</p>
     <div class="filters">
     <div class="seg" id="jobRadius" role="group" aria-label="Distance from your aircraft to the pick-up"></div>
-      <button class="quiet" id="jobAdvanced" type="button" aria-expanded="false">More filters</button>
       <div class="seg more-only" id="jobKind" role="group" aria-label="Kind of job"><button data-kind="">All jobs</button><button data-kind="seats">Passengers</button><button data-kind="freight">Freight</button></div>
       <input class="more-only" id="jobFind" type="search" placeholder="City or code" aria-label="Find a city in these jobs" autocomplete="off">
     </div>

@@ -53,6 +53,7 @@ try {
         assert.ok(nav.height <= 70,'compact nav');
         assert.ok(await $('#panel-jobs .scroll').evaluate(n=>n.scrollWidth<=n.clientWidth+1),'job list has no horizontal overflow');
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no document overflow');
+        await $('#jobList .fly.guide-target').first().waitFor({timeout:5000});
         await page.screenshot({path:path.join(root,'test-results',width+'-jobs.png')});
         await $('#jobWide').click(); assert.equal(await $('#panel-jobs').evaluate(n=>n.classList.contains('wide')),false);
         await $('#jobWide').click(); assert.equal(await $('#panel-jobs').evaluate(n=>n.classList.contains('wide')),true);

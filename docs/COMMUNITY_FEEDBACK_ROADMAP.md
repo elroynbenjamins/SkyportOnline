@@ -35,14 +35,20 @@ These specifications refine implementation priorities, not external vote totals.
 
 Owner direction, 17 December 2026: make visual progression a permanent parallel track, from a recognizable starter airline to a unique international airport. See [visual progression and customization design](COSMETIC_PROGRESSION.md) for brand palettes, emblems, airline tags, liveries and individual aircraft, airport skins and decorations, manager suits and crew uniforms, earned collections, milestone ladder, supporter boundaries, rendering and permission design. Basic identity is available at founding; advanced visual sets unlock throughout career and mastery. Cosmetic style never changes economics, XP, capacity, personnel skill or role authority. Reuse procedural 3D rendering, separate decorative sockets from economic lots, and preserve operational building levels. P1 branding/liveries and starter decorations, P2 personnel outfits and showcases, P2/P3 deeper collections, events and legacy.
 
+## Market launch and mobile distribution
+
+Owner direction: Skyrama is the main inspiration, with Lastavia and other airport managers informing the shared-world management design. See [market positioning, launch and mobile strategy](LAUNCH_AND_MOBILE_STRATEGY.md) for honest prototype showcase copy, staged community launch, gameplay capture, retention funnel and cross-platform plan. Prioritize a fully tested mobile browser experience and installable PWA before wider marketing; evaluate Android/iOS store apps on the same backend after mobile validation. No public release, marketing spend or store availability is implied by the plan.
+
 ## Recommended delivery sequence
 
 | Priority | Candidate | Why now / acceptance signal |
 | --- | --- | --- |
 | P0.0 | Economy and progression baseline | Simulate clock, XP, prices, passive income and offline schedules together; establish calendar milestones before live changes. |
+| P0/P1 | Mobile web launch readiness | Physical Android/iOS browser tests, touch navigation, first-session and account continuity, 2D fallback. |
 | P0.1 | Online scheduler parity | Office purchase delivers advertised benefit online; deterministic catch-up, commission accounting and no duplicated claims or settlements. |
 | P0.2 | Market coverage & return-to-hub discovery | Players can reliably find meaningful routes and see ferry cost, distance toward hub, net earnings and ETA before choosing. |
 | P0.3 | Fleet planning & market UX | Extend one follow-up into safe bounded scheduling; quick filters, mobile usability and clear booking conflicts. |
+| P1 parallel | Community launch and PWA | Honest prototype showcase, feedback funnel, installable web app and release-readiness gates; native store apps later. |
 | P1 parallel | What's new panel | Publish shipped changes and show a nonintrusive unread release indicator. |
 | P1 parallel | Visual identity and starter cosmetics | Free brand/tag/emblem, aircraft livery studio, airport signage and early earned cosmetics; no operating bonuses. |
 | P1 parallel | Support page design | Optional cosmetic membership and one-time support; real payments gated on owner approval and verified billing. |

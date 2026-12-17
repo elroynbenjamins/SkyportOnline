@@ -37,14 +37,14 @@ Owner direction, 17 December 2026: make visual progression a permanent parallel 
 
 ## Market launch and mobile distribution
 
-Owner direction: Skyrama is the main inspiration, with Lastavia and other airport managers informing the shared-world management design. See [market positioning, launch and mobile strategy](LAUNCH_AND_MOBILE_STRATEGY.md) for honest prototype showcase copy, staged community launch, gameplay capture, retention funnel and cross-platform plan. Prioritize a fully tested mobile browser experience and installable PWA before wider marketing; evaluate Android/iOS store apps on the same backend after mobile validation. No public release, marketing spend or store availability is implied by the plan.
+Owner direction: Skyrama is the main inspiration, with Lastavia and other airport managers informing the shared-world management design. See [market positioning, launch and mobile strategy](LAUNCH_AND_MOBILE_STRATEGY.md) for honest prototype showcase copy, staged community launch, gameplay capture, retention funnel and cross-platform plan. Prioritize a fully tested mobile browser experience and installable PWA before wider marketing; **owner elevated responsive phone UX and ordered first-play onboarding to P0 launch blockers.** See [mobile and first-session acceptance checklist](MOBILE_FIRST_SESSION.md). Evaluate Android/iOS store apps on the same backend after mobile validation. No public release, marketing spend or store availability is implied by the plan.
 
 ## Recommended delivery sequence
 
 | Priority | Candidate | Why now / acceptance signal |
 | --- | --- | --- |
 | P0.0 | Economy and progression baseline | Simulate clock, XP, prices, passive income and offline schedules together; establish calendar milestones before live changes. |
-| P0/P1 | Mobile web launch readiness | Physical Android/iOS browser tests, touch navigation, first-session and account continuity, 2D fallback. |
+| P0 (launch blocker) | Mobile web launch readiness | Full-height phone jobs/fleet, portrait-first controls, physical Android/iOS browser tests, touch navigation, refresh and account continuity, 2D fallback. |
 | P0.1 | Online scheduler parity | Office purchase delivers advertised benefit online; deterministic catch-up, commission accounting and no duplicated claims or settlements. |
 | P0.2 | Market coverage & return-to-hub discovery | Players can reliably find meaningful routes and see ferry cost, distance toward hub, net earnings and ETA before choosing. |
 | P0.3 | Fleet planning & market UX | Extend one follow-up into safe bounded scheduling; quick filters, mobile usability and clear booking conflicts. |
@@ -55,7 +55,8 @@ Owner direction: Skyrama is the main inspiration, with Lastavia and other airpor
 | P1 parallel | Community feature board | Capture first-party suggestions, votes and threads early; link accepted feedback to development decisions. |
 | P1.1 | Contracts and economy validation | Verify live migrations; test realistic completion, net profit/hour, capacity and regional variety before adding tender auctions. |
 | P1.2 | Maintenance and used aircraft foundation | Wear/cycles/service economics, service scheduling and residual value before a resale marketplace. |
-| P1 parallel | Guided onboarding, handbook and telemetry | Short meaningful first session, action inbox, safe first-party progression measurement. |
+| P0 (launch blocker) | Guided onboarding | Ordered, action-based first flight, first settlement, fleet, airport, contracts and accounts; resumable without rewards or forced spend; first-session acceptance and testing. |
+| P1 parallel | Handbook and telemetry | Contextual unlock guides, action inbox, safe first-party progression measurement. |
 | P1.3 | Airport/fleet UX and balance | Unified bonus and operating-cost overview, building ROI, fleet groups, mobile fallback and maps. |
 | P1/P2 | Referrals and visiting aircraft | Reward meaningful new-player activity after balance validation; make airports feel multiplayer without changing capacity. |
 | P1/P2 | Scheduled airline routes and capacity | Permanent services alongside exchange and contracts; versioned timetable, bounded demand and atomic reservations. |

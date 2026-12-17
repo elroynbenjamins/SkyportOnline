@@ -11,7 +11,9 @@ var UI = (function () {
   var S = null;                              // the save
   var mode = 'jobs';
   var sel = null;                            // selected aircraft on the map
-  var map, solid = false;
+  var map, solid = false, guide = null, advanced = false;
+  function phone() { return window.innerWidth <= 860; }
+  function jobWide() { return phone() ? prefs.mobileWide : prefs.wide; }
   var RADII = [0, 100, 200, 300, 500];       // km from an aircraft to a pick-up
   var prefs = Prefs.p;
   if (RADII.indexOf(prefs.radius) < 0) prefs.radius = 300;
@@ -97,6 +99,7 @@ var UI = (function () {
        whole world is in view; routes only where they read as traffic. ---- */
     var stride = k < 5 ? 3 : k < 12 ? 2 : 1, size = k < 9 ? 3.2 : k < 34 ? 4.6 : 6.5, air = 0, marks = [];
     if (mode === 'jobs' && k > 5) stride *= 2;
+    if (phone()) { stride *= 3; size = Math.min(size, 4.5); }
     for (var i = 0; i < Sim.AI_COUNT; i++) {
       var st = Sim.aiState(i, t);
       if (!st || !st.air) continue;
@@ -156,6 +159,7 @@ var UI = (function () {
       for (var i = first; i < first + n.fleet_size; i++) {
         var st = Sim.aiState(i, t); if (!st || !st.air) continue;
         air++;
+        if (phone() && i % 3) continue;
         var x = sx(st.lon), y = sy(st.lat); if (off(x, y, 20)) continue;
         g.beginPath(); mark(g, x, y, heading(st.c.A, st.c.B, st.t, st), k < 5 ? 5 : 7.5);
         g.lineWidth = 2.5; g.strokeStyle = INK; g.stroke(); g.fillStyle = YELLOW; g.fill();
@@ -246,8 +250,11 @@ var UI = (function () {
   function padMap() {
     var small = window.innerWidth <= 860, open = mode === 'jobs' || mode === 'fleet';
     var left = open ? Math.min(el('panel-' + mode).offsetWidth + 50, window.innerWidth - 260) : 40;
-    map.pad = small ? { l: 20, r: 20, t: 76, b: open ? Math.round(window.innerHeight * 0.6) : 130 }
-                    : { l: left, r: 70, t: 100, b: 100 };
+    var top = el('flightGuide').hidden ? 76 : el('flightGuide').getBoundingClientRect().bottom + 12;
+    var panel = open && el('panel-' + mode), split = mode === 'jobs' && !jobWide();
+    var bottom = small && split ? window.innerHeight - panel.getBoundingClientRect().top + 12 : 130;
+    map.pad = small ? { l: 20, r: 30, t: Math.min(top, 0.4 * window.innerHeight), b: Math.min(bottom, 0.6 * window.innerHeight) }
+                    : { l: left, r: 70, t: top + 24, b: 100 };
   }
   function frameFleet() {
     padMap();
@@ -256,7 +263,7 @@ var UI = (function () {
     if (pts.length) map.fit(pts, 24);
   }
   function showFlight(f) {
-    if (mode === 'airport') setMode('map');
+    if (mode === 'airport' || (phone() && (mode === 'fleet' || (mode === 'jobs' && jobWide())))) setMode('map');
     padMap();
     map.fit([AIRPORT_BY_CODE[f.ferryFrom || f.from], AIRPORT_BY_CODE[f.from], AIRPORT_BY_CODE[f.to]], 20);
     sel = { kind: 'mine', f: f }; renderSelection();
@@ -303,7 +310,7 @@ var UI = (function () {
      Rows are keyed by offer and patched in place, never rebuilt: replacing
      a button between mousedown and mouseup swallows the click.
      ================================================================== */
-  var rows = {}, shown = [], held = false, only = null, showLocked = false;
+  var rows = {}, shown = [], held = false, only = null, showLocked = false, pendingFly = {};
 
   function crew() {
     var one = only && Sim.findAc(S, only);
@@ -341,12 +348,14 @@ var UI = (function () {
     return (big ? 0 : b.q.free - a.q.free) || (big && prefs.flip ? -d : d) || (a.o.id < b.o.id ? -1 : 1);
   }
   function wanted(o) {
-    if (!prefs.wide) return true;
+    if (!jobWide()) return true;
     if (kind && (kind === 'freight') !== !!o.cargo) return false;
     return !find || [o.A.city, o.B.city, o.A.code, o.B.code].some(function (x) { return x.toLowerCase().indexOf(find) >= 0; });
   }
   function drawWide() {
-    var on = !!prefs.wide, b = el('jobWide'), t = on ? 'Smaller job list' : 'Larger job list';
+    var on = jobWide(), b = el('jobWide'), t = on ? 'Show map with jobs' : 'Expand job list';
+    el('panel-jobs').classList.toggle('advanced', advanced);
+    el('jobAdvanced').setAttribute('aria-expanded', advanced);
     el('panel-jobs').classList.toggle('wide', on); document.body.classList.toggle('widejobs', on);
     b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', t); b.title = t;
     if (!table() && SHORT.indexOf(prefs.sort) < 0) prefs.sort = 'rate';
@@ -413,7 +422,7 @@ var UI = (function () {
         put(r.p.ac, q ? q.ac.id : ''); put(r.p.when, !q ? m.why : q.free ? 'Ready' : 'In ' + wait(q.ready));
       }
       r.btn.hidden = !q; if (q) {
-        r.btn.disabled = false; r.ac = q.ac.id;
+        r.btn.disabled = !!pendingFly[q.ac.id]; r.ac = q.ac.id;
         r.btn.classList.toggle('later', !q.free); put(r.btn, q.free ? 'Fly' : 'Fly next');
       }
       r.p.fuse.style.transform = 'scaleX(' + Math.max(0, Math.min(1, left / (2 * Sim.WINDOW_MS))).toFixed(3) + ')';
@@ -446,7 +455,7 @@ var UI = (function () {
     put(el('jobSum'), !Store.boardReady() ? 'Loading jobs…'
       : live.length ? live.length + (live.length === 1 ? ' job' : ' jobs') + (ready ? ' ready to fly' : ' to fly next') : '');
     el('jobNone').hidden = !!live.length || !Store.boardReady();
-    var picky = prefs.wide && (kind || find);
+    var picky = jobWide() && (kind || find);
     put(el('jobNoneHead'), picky && !full ? 'No jobs match your filters' : full ? (crew().length > 1 ? 'Every aircraft has' : crew()[0].id + ' has') + ' a next flight' : 'No jobs here right now');
     put(el('jobNoneTxt'), full ? 'You can plan another one as soon as that flight has left.' : picky ? 'Try another city, or show all jobs.' : 'New jobs are posted within ' + wait((Sim.windowOf(t) + 1) * Sim.WINDOW_MS - t) +
       (prefs.radius < 500 ? '. You can also look further from your aircraft.' : '.'));
@@ -483,7 +492,12 @@ var UI = (function () {
     el('jobSort').onchange = function () { prefs.sort = this.value; prefs.flip = false; savePrefs(); drawWide(); renderJobs(); };
     Drop.wire(el('panel-jobs')); drawWide();
     el('jobWide').onclick = function () {
-      prefs.wide = !prefs.wide; kind = find = el('jobFind').value = ''; savePrefs(); drawWide(); renderJobs(); frameFleet();
+      var k = phone() ? 'mobileWide' : 'wide';
+      Prefs.set(k, !prefs[k]); advanced = false; kind = find = el('jobFind').value = ''; drawWide(); renderJobs(); frameFleet();
+    };
+    el('jobAdvanced').onclick = function () {
+      advanced = !advanced; if (!advanced) kind = find = el('jobFind').value = '';
+      drawWide(); renderJobs();
     };
     el('jobKind').onclick = function (e) { var b = e.target.closest('button'); if (b) { kind = b.getAttribute('data-kind'); drawWide(); renderJobs(); } };
     el('jobFind').oninput = function () { find = this.value.trim().toLowerCase(); renderJobs(); };
@@ -498,9 +512,10 @@ var UI = (function () {
     box.addEventListener('click', function (e) {
       var n = e.target.closest('.job'), b = e.target.closest('[data-fly]'); if (!n) return;
       var id = n.getAttribute('data-id'), r = rows[id]; if (!r || r.gone) return;
-      if (b) { if (!b.disabled) { b.disabled = true; fly(id, r.ac); } return; }
+      if (b) { if (!b.disabled && !pendingFly[r.ac]) { pendingFly[r.ac] = true; b.disabled = true; fly(id, r.ac); } return; }
       var m = shown.filter(function (x) { return x.o.id === id; })[0];
       lit = id; renderJobs(); if (!m) return;
+      if (phone() && jobWide()) setMode('map');
       padMap(); map.fit([m.q.at, m.o.A, m.o.B], 45);
     });
     box.addEventListener('pointerover', function (e) {
@@ -512,12 +527,13 @@ var UI = (function () {
   }
   function fly(id, ac) {
     Store.accept(id, ac).then(function (res) {
+      delete pendingFly[ac];
       var m = shown.filter(function (x) { return x.o.id === id; })[0];
       Prefs.play('sndFly'); if (prefs.msgFly) toast(ac + (m && !m.q.free ? ' flies next' : ' is off') + (m ? ' to ' + (m.q.ferry ? m.o.A.city + ', then ' : '') + m.o.B.city : ''), 'good');
       if (rows[id]) { rows[id].el.remove(); delete rows[id]; }
       if (lit === id) lit = null;
-      renderAll(); return res;
-    }).catch(function (e) { toast(e.message, 'bad'); renderAll(); });
+      renderAll(); if (guide) guide.update('dispatch'); return res;
+    }).catch(function (e) { delete pendingFly[ac]; toast(e.message, 'bad'); renderAll(); });
   }
 
   /* ====================================================================
@@ -588,14 +604,16 @@ var UI = (function () {
   var bld = 'office';
   function sizeField() {
     if (!solid) return;
-    var small = window.innerWidth <= 860;
-    Field.resize(small ? { l: 0, r: 0, t: 60, b: Math.round(window.innerHeight * 0.42) } : { l: 10, r: 376, t: 70, b: 96 });
+    var small = phone(), top = el('flightGuide').hidden ? 60 : el('flightGuide').getBoundingClientRect().bottom + 8;
+    var bottom = window.innerHeight - el('bldList').getBoundingClientRect().top;
+    Field.resize(small ? { l: 0, r: 0, t: Math.min(top, window.innerHeight * 0.45), b: Math.min(bottom, window.innerHeight * 0.55) } : { l: 10, r: 376, t: top + 10, b: 96 });
   }
   /* bld is a building, 'lots' for the overview of your land, or 'lot1' to
      'lot6'. draft is what you are thinking of putting on an empty lot, and
      peek is on while the airport shows something you have not paid for. */
   var draft = '', peek = false;
   function pickBld(id) {
+    if (guide && mode === 'airport' && id === 'gates') guide.update('gates');
     if (id === bld && !draft && !peek && id !== 'lots') { Field.overview(); return; }        // a second click steps back
     bld = id; draft = ''; peek = false; Field.select(id, true); renderAirport(); el('bldDetail').scrollTop = 0;
     var on = el('bldList').querySelector('[aria-pressed=true]'), bar = el('bldList');
@@ -754,6 +772,7 @@ var UI = (function () {
       if (was === 'airport') map.resize();
       if (m === 'jobs') frameFleet(); else padMap();
     }
+    if (guide) guide.update('view:' + m);
   }
   function renderAll() {
     renderHeader(); renderTrips(); renderSelection();
@@ -763,6 +782,7 @@ var UI = (function () {
     if (mode === 'accounts') Accounts.refresh(S, true);
     if (mode === 'contracts') Contracts.render(S);
     if (Store.mode === 'local') Sim.save(S);
+    if (guide) guide.update('sync');
   }
 
   /* ---- welcome back ---- */
@@ -814,9 +834,10 @@ var UI = (function () {
     Settings.wire(el('panel-settings'), tools, get, {
       changed: function (k) {
         if (k === 'units') drawRadius();
-        if (k === 'wide') { kind = find = el('jobFind').value = ''; drawWide(); }
+        if (k === 'wide' || k === 'mobileWide') { advanced = false; kind = find = el('jobFind').value = ''; drawWide(); }
         syncLayers(); renderHeader();
       },
+      guide: function () { if (guide) guide.resume(); },
       replace: function (save) {             // null starts over
         closing = true;                      // or the next frame would write the old one back
         if (save) Sim.save(save); else Sim.reset();
@@ -825,6 +846,7 @@ var UI = (function () {
     });
     el('menuAcc').onclick = function () { el('menu').open = false; setMode('accounts'); };
     el('menuSet').onclick = function () { el('menu').open = false; setMode('settings'); };
+    el('menuGuide').onclick = function () { el('menu').open = false; if (guide) guide.resume(); };
     VIEWS.forEach(function (v) { el('tab-' + v).onclick = function () { setMode(v); }; });
     el('goWorld').onclick = function () { map.whole(AIRPORT_BY_CODE[S.home].lon); };
     el('goHome').onclick = function () { padMap(); map.fit(circle(AIRPORT_BY_CODE[S.home], 700), 24); };
@@ -849,7 +871,21 @@ var UI = (function () {
     });
     window.addEventListener('resize', function () { if (mode === 'airport') sizeField(); else { map.resize(); drawWide(); padMap(); } });
 
-    setMode(prefs.open);
+    function guideLayout() {
+      var root = el('flightGuide'), space = root.hidden ? 0 : Math.ceil(root.getBoundingClientRect().height + 8);
+      var value = space + 'px';
+      if (document.body.style.getPropertyValue('--guide-space') !== value) {
+        document.body.style.setProperty('--guide-space', value);
+        if (mode === 'airport') sizeField(); else padMap();
+      }
+    }
+    function guideNavigate(m) {
+      setMode(m);
+      if (m === 'map') { padMap(); map.fit(circle(AIRPORT_BY_CODE[S.home], 700), 24); }
+    }
+    guide = Guide.create(S, { state: get, mode: function () { return mode; }, navigate: guideNavigate, layout: guideLayout });
+    if (window.ResizeObserver) new ResizeObserver(guideLayout).observe(el('flightGuide'));
+    if (guide.initialView()) guideNavigate(guide.initialView()); else setMode(prefs.open);
     showCatchUp(gap, events);
 
     var lastSettle = 0, lastDraw = 0, lastFrame = 0;
@@ -889,6 +925,7 @@ var UI = (function () {
         if (mode === 'airport') renderAirport();
         if (mode === 'accounts') Accounts.refresh(S);
         if (mode === 'contracts') Contracts.render(S);
+        if (guide) guide.update('sync');
       }
       requestAnimationFrame(loop);
     })();

@@ -7,7 +7,7 @@ var Prefs = (function () {
   'use strict';
   var KEY = 'aerovia.view', TIME = 'aerovia.time';
   var p = {
-    radius: 300, sort: 'rate', flip: false, wide: false,                                  // the job list
+    radius: 300, sort: 'rate', flip: false, wide: false, mobileWide: true,                                  // the job list
     theme: 'system', units: 'km', open: 'jobs', saver: false,
     sky: 'real', lights: true, routes: true, labels: true, others: 'all',
     msgFly: true, confirm: false, notify: false,

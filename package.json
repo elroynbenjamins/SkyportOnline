@@ -10,7 +10,8 @@
     "db:reset": "supabase db reset",
     "db:push": "supabase db push",
     "db:seed": "node scripts/gen-seed.mjs > supabase/migrations/0005_seed.sql",
-    "test:parity": "node scripts/check-parity.mjs"
+    "test:parity": "node scripts/check-parity.mjs",
+    "test:guide": "node scripts/check-guide.mjs"
   },
   "license": "MIT"
 }

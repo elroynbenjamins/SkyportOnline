@@ -189,6 +189,10 @@ until twelve are left (`aerovia.npc_count()`). The game does not label them.
 
 Not built: alliances, bidding on contracts, daily goals and rail.
 
+## Development roadmap
+
+See [the community-feedback roadmap](docs/COMMUNITY_FEEDBACK_ROADMAP.md) for prioritized aviation adaptations of adjacent-game player feedback, existing feature coverage, implementation gaps and acceptance criteria. This is a living discovery backlog, not a release commitment; validate against Aerovia player feedback before implementation.
+
 ## Licence
 
 MIT. See `LICENSE`.

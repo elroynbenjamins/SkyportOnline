@@ -515,7 +515,7 @@ var UI = (function () {
       if (b) { if (!b.disabled && !pendingFly[r.ac]) { pendingFly[r.ac] = true; b.disabled = true; fly(id, r.ac); } return; }
       var m = shown.filter(function (x) { return x.o.id === id; })[0];
       lit = id; renderJobs(); if (!m) return;
-      if (phone() && jobWide()) { Prefs.set('mobileWide', false); advanced = false; kind = find = el('jobFind').value = ''; drawWide(); renderJobs(); }
+      if (phone() && jobWide()) setMode('map');
       padMap(); map.fit([m.q.at, m.o.A, m.o.B], 45);
     });
     box.addEventListener('pointerover', function (e) {

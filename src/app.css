@@ -424,7 +424,7 @@ body{--guide-space:0px;--desk-top:calc(84px + var(--guide-space))}
   .guide-actions button{min-height:40px;padding:5px 12px;font-size:12px}
   .guide-actions #guidePause{background:transparent;color:var(--ink-2);text-decoration:underline;text-underline-offset:2px}
   .panel{bottom:var(--phone-bottom);min-height:0;max-height:calc(100dvh - var(--work-top) - var(--phone-bottom));width:auto;overflow:hidden}
-  #panel-jobs:not(.wide){height:min(64dvh,calc(100dvh - var(--work-top) - var(--phone-bottom)));top:auto}
+  #panel-jobs:not(.wide){height:max(150px,min(58dvh,calc(100dvh - var(--work-top) - var(--phone-bottom) - 96px)));top:auto}
   #panel-jobs.wide,#panel-fleet,.page{top:var(--work-top);bottom:var(--phone-bottom);left:0;right:0;height:auto;border-radius:16px 16px 0 0}
   #panel-jobs.wide .more-only{display:none}
   #panel-jobs.wide #jobAdvanced{display:block;min-height:36px;font-size:13px;padding:5px 12px;justify-self:start}

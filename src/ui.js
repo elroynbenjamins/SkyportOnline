@@ -11,12 +11,14 @@ var UI = (function () {
   var S = null;                              // the save
   var mode = 'jobs';
   var sel = null;                            // selected aircraft on the map
-  var map, solid = false;
+  var map, solid = false, guide = null, advanced = false;
+  function phone() { return window.innerWidth <= 860; }
+  function jobWide() { return phone() ? prefs.mobileWide : prefs.wide; }
   var RADII = [0, 100, 200, 300, 500];       // km from an aircraft to a pick-up
   var prefs = Prefs.p;
   if (RADII.indexOf(prefs.radius) < 0) prefs.radius = 300;
   function savePrefs() { Prefs.set('radius', prefs.radius); }
-  var kind = '', find = '';                  // filters of the large job list
+  var kind = '', find = '', homeOnly = false, profitOnly = false;                  // filters of the large job list
   var VIEWS = ['map', 'jobs', 'contracts', 'airport', 'fleet', 'accounts', 'settings'];
 
   /* ---- formatting ---- */
@@ -97,11 +99,12 @@ var UI = (function () {
        whole world is in view; routes only where they read as traffic. ---- */
     var stride = k < 5 ? 3 : k < 12 ? 2 : 1, size = k < 9 ? 3.2 : k < 34 ? 4.6 : 6.5, air = 0, marks = [];
     if (mode === 'jobs' && k > 5) stride *= 2;
+    if (phone()) { stride *= 3; size = Math.min(size, 4.5); }
     for (var i = 0; i < Sim.AI_COUNT; i++) {
       var st = Sim.aiState(i, t);
       if (!st || !st.air) continue;
       air++;
-      if (i % stride || prefs.others !== 'all') continue;
+      if (preview || i % stride || prefs.others !== 'all') continue;
       var x = sx(st.lon), y = sy(st.lat);
       if (off(x, y, 20)) continue;
       marks.push(x, y, heading(st.c.A, st.c.B, st.t, st));
@@ -118,7 +121,7 @@ var UI = (function () {
     g.globalAlpha = 1;
 
     /* ---- where you can pick jobs up ---- */
-    if (mode === 'jobs') drawJobs(g, k);
+    if (mode === 'jobs' && !preview) drawJobs(g, k);
 
     /* ---- airports; one with a ring is where another airline lives ---- */
     var bases = {};
@@ -160,6 +163,7 @@ var UI = (function () {
       for (var i = first; i < first + n.fleet_size; i++) {
         var st = Sim.aiState(i, t); if (!st || !st.air) continue;
         air++;
+        if (preview || (phone() && i % 3)) continue;
         var x = sx(st.lon), y = sy(st.lat); if (off(x, y, 20)) continue;
         join(n.color, x, y, heading(st.c.A, st.c.B, st.t, st));
         hits.push({ x: x, y: y, kind: 'ai', i: i, st: st });
@@ -179,6 +183,7 @@ var UI = (function () {
       g.lineWidth = 2.5; g.strokeStyle = '#fff'; g.stroke(); g.fillStyle = c; g.fill();
     });
 
+    if (preview) drawJobs(g, k);
     /* ---- yours ---- */
     S.flights.forEach(function (f) {
       if (f.departAt > t) {                       // booked: where it goes next
@@ -216,13 +221,13 @@ var UI = (function () {
     var t = Sim.now(), seen = {};
     crew().forEach(function (a) { var w = Sim.whereIs(S, a); if (!Sim.nextUp(S, a.id)) seen[w.code] = w; });
     Object.keys(seen).forEach(function (c) {
-      if (!prefs.radius) return;
+      if (preview || !prefs.radius) return;
       var a = seen[c]; a.ring = a.ring && a.ring.km === prefs.radius ? a.ring : { km: prefs.radius, pts: circle(a, prefs.radius) };
       map.trace(a.ring.pts, 0, a.ring.pts[0].lon);
       g.fillStyle = 'rgba(255,198,41,.16)'; g.fill();
       g.strokeStyle = 'rgba(255,198,41,.95)'; g.lineWidth = 2; g.stroke();
     });
-    var list = shown.slice(0, 60), hot = null;
+    var list = preview ? [] : shown.slice(0, phone() ? 12 : 60), hot = preview && preview.match;
     list.forEach(function (m) {
       if (m.o.id === lit) { hot = m; return; }
       g.strokeStyle = World.dark(t, m.o.A.lat, m.o.A.lon) ? 'rgba(224,238,250,.42)' : 'rgba(20,40,60,.2)'; g.lineWidth = 1.2;
@@ -252,9 +257,17 @@ var UI = (function () {
   /* Keep whatever is being shown clear of the panels floating on the map. */
   function padMap() {
     var small = window.innerWidth <= 860, open = mode === 'jobs' || mode === 'fleet';
+    if (preview) {
+      map.pad = { l: 34, r: 34, t: el('flightGuide').hidden ? 90 : el('flightGuide').getBoundingClientRect().bottom + 34,
+        b: window.innerHeight - el('routeBrief').getBoundingClientRect().top + 40 };
+      return;
+    }
     var left = open ? Math.min(el('panel-' + mode).offsetWidth + 50, window.innerWidth - 260) : 40;
-    map.pad = small ? { l: 20, r: 20, t: 76, b: open ? Math.round(window.innerHeight * 0.6) : 130 }
-                    : { l: left, r: 70, t: 100, b: 100 };
+    var top = el('flightGuide').hidden ? 76 : el('flightGuide').getBoundingClientRect().bottom + 12;
+    var panel = open && el('panel-' + mode), split = mode === 'jobs' && !jobWide();
+    var bottom = small && split ? window.innerHeight - panel.getBoundingClientRect().top + 12 : 130;
+    map.pad = small ? { l: 20, r: 30, t: Math.min(top, 0.4 * window.innerHeight), b: Math.min(bottom, 0.6 * window.innerHeight) }
+                    : { l: left, r: 70, t: top + 24, b: 100 };
   }
   function frameFleet() {
     padMap();
@@ -263,7 +276,7 @@ var UI = (function () {
     if (pts.length) map.fit(pts, 24);
   }
   function showFlight(f) {
-    if (mode === 'airport') setMode('map');
+    if (mode === 'airport' || (phone() && (mode === 'fleet' || (mode === 'jobs' && jobWide())))) setMode('map');
     padMap();
     map.fit([AIRPORT_BY_CODE[f.ferryFrom || f.from], AIRPORT_BY_CODE[f.from], AIRPORT_BY_CODE[f.to]], 20);
     sel = { kind: 'mine', f: f }; renderSelection();
@@ -310,7 +323,8 @@ var UI = (function () {
      Rows are keyed by offer and patched in place, never rebuilt: replacing
      a button between mousedown and mouseup swallows the click.
      ================================================================== */
-  var rows = {}, shown = [], held = false, only = null, showLocked = false;
+  var preview = null, recommended = null;
+  var rows = {}, shown = [], held = false, only = null, showLocked = false, pendingFly = {};
 
   function crew() {
     var one = only && Sim.findAc(S, only);
@@ -348,12 +362,19 @@ var UI = (function () {
     return (big ? 0 : b.q.free - a.q.free) || (big && prefs.flip ? -d : d) || (a.o.id < b.o.id ? -1 : 1);
   }
   function wanted(o) {
-    if (!prefs.wide) return true;
+    if (!jobWide()) return true;
+    if (homeOnly && o.B.code !== S.home) return false;
     if (kind && (kind === 'freight') !== !!o.cargo) return false;
     return !find || [o.A.city, o.B.city, o.A.code, o.B.code].some(function (x) { return x.toLowerCase().indexOf(find) >= 0; });
   }
   function drawWide() {
-    var on = !!prefs.wide, b = el('jobWide'), t = on ? 'Smaller job list' : 'Larger job list';
+    var on = jobWide(), b = el('jobWide'), t = on ? 'Show map with jobs' : 'Expand job list';
+    el('panel-jobs').classList.toggle('advanced', advanced);
+    el('jobHome').setAttribute('aria-pressed', homeOnly);
+    el('jobProfit').setAttribute('aria-pressed', profitOnly);
+    put(el('jobHome'), 'To ' + S.home);
+    put(el('jobAdvanced'), advanced ? 'Done' : kind || find || homeOnly || profitOnly ? 'Filters •' : 'Filters');
+    el('jobAdvanced').setAttribute('aria-expanded', advanced);
     el('panel-jobs').classList.toggle('wide', on); document.body.classList.toggle('widejobs', on);
     b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', t); b.title = t;
     if (!table() && SHORT.indexOf(prefs.sort) < 0) prefs.sort = 'rate';
@@ -391,6 +412,7 @@ var UI = (function () {
       if (o.state !== 'open') { goneN[o.id] = o; return; }
       if (!wanted(o)) return;
       var m = match(o, t); if (!m) return;
+      if (jobWide() && profitOnly && (!m.q || m.q.net <= 0)) return;
       here[o.id] = m; (m.why ? locked : live).push(m);
     });
     live.sort(order);
@@ -421,7 +443,8 @@ var UI = (function () {
         put(r.p.ac, q ? q.ac.id : ''); put(r.p.when, !q ? m.why : q.free ? 'Ready' : 'In ' + wait(q.ready));
       }
       r.btn.hidden = !q; if (q) {
-        r.btn.disabled = false; r.ac = q.ac.id;
+        r.btn.setAttribute('aria-label',(q.free ? 'Fly ' : 'Queue ') + o.A.city + ' to ' + o.B.city + ' with ' + q.ac.id);
+        r.btn.disabled = !!pendingFly[q.ac.id]; r.ac = q.ac.id;
         r.btn.classList.toggle('later', !q.free); put(r.btn, q.free ? 'Fly' : 'Fly next');
       }
       r.p.fuse.style.transform = 'scaleX(' + Math.max(0, Math.min(1, left / (2 * Sim.WINDOW_MS))).toFixed(3) + ')';
@@ -449,14 +472,21 @@ var UI = (function () {
       prev = n;
     });
 
+    recommended = live.slice(0, 80).filter(function (m) {
+      return m.q.free && m.q.net > 0 && !pendingFly[m.q.ac.id] && Sim.closesAt(m.o.id) > t;
+    }).sort(function (a,b) {
+      return Number(!!a.q.ferry) - Number(!!b.q.ferry) || SORT.rate(a) - SORT.rate(b);
+    })[0];
+    if (recommended) rows[recommended.o.id].el.classList.add('recommended');
+    if (preview) refreshBrief(here[preview.id]);
     var ready = live.filter(function (m) { return m.q.free; }).length;
     var full = crew().every(function (a) { return Sim.nextUp(S, a.id); });
-    put(el('jobSum'), !Store.boardReady() ? 'Loading jobs…'
-      : live.length ? live.length + (live.length === 1 ? ' job' : ' jobs') + (ready ? ' ready to fly' : ' to fly next') : '');
+    put(el('jobSum'), Store.boardFailed && Store.boardFailed() ? 'Connection lost · Retrying…' : !Store.boardReady() ? 'Loading jobs…'
+      : live.length ? (ready || live.length) + (ready ? ' ready to fly' : ' to fly next') : '');
     el('jobNone').hidden = !!live.length || !Store.boardReady();
-    var picky = prefs.wide && (kind || find), sick = !full && crew().every(Sim.grounded) && crew()[0];       // looking further away would not help
+    var picky = jobWide() && (kind || find || homeOnly || profitOnly), sick = !full && crew().every(Sim.grounded) && crew()[0];       // looking further away would not help
     put(el('jobNoneHead'), sick ? (crew().length > 1 ? 'Every aircraft' : sick.id) + ' needs a service' : picky && !full ? 'No jobs match your filters' : full ? (crew().length > 1 ? 'Every aircraft has' : crew()[0].id + ' has') + ' a next flight' : 'No jobs here right now');
-    put(el('jobNoneTxt'), sick ? (crew().length > 1 ? 'They are' : 'It is') + ' too worn to take a job. You can pay for a service later if you are short of money.' : full ? 'You can plan another one as soon as that flight has left.' : picky ? 'Try another city, or show all jobs.' : 'New jobs are posted within ' + wait((Sim.windowOf(t) + 1) * Sim.WINDOW_MS - t) +
+    put(el('jobNoneTxt'), sick ? (crew().length > 1 ? 'They are' : 'It is') + ' too worn to take a job. You can pay for a service later if you are short of money.' : full ? 'You can plan another one as soon as that flight has left.' : picky ? 'Clear filters or widen the pickup radius to see other routes.' : 'New jobs are posted within ' + wait((Sim.windowOf(t) + 1) * Sim.WINDOW_MS - t) +
       (prefs.radius < 500 ? '. You can also look further from your aircraft.' : '.'));
     el('jobHeads').hidden = !live.length && !showLocked;
     el('jobWider').hidden = !sick && (full || prefs.radius >= 500);
@@ -485,7 +515,47 @@ var UI = (function () {
       return '<button data-km="' + r + '" aria-pressed="' + (r === prefs.radius) + '">' + (r ? Prefs.dist(r) : 'At airport') + '</button>';
     }).join(''));
   }
+  function closeBrief(focus) {
+    if (!preview) return;
+    var old = preview;
+    preview = null; lit = null;
+    document.body.classList.remove('previewing');
+    el('routeBrief').hidden = true;
+    el('panel-jobs').hidden = mode !== 'jobs';
+    if (guide && focus) guide.update('return');
+    padMap();
+    if (focus && mode === 'jobs') {
+      frameFleet();
+      var row = rows[old.id];
+      var target = row && !row.gone && row.el.querySelector(table() ? '.cells' : '.go');
+      (target || el('jobWide')).focus({preventScroll:true});
+    }
+  }
+  function refreshBrief(m) {
+    var b = el('briefFly'), t = Sim.now();
+    b.disabled = true;
+    if (!m || !m.q || m.q.ac.id !== preview.ac || Sim.closesAt(preview.id) <= t) {
+      put(el('briefTime'), 'Offer unavailable. Return to Jobs for a fresh quote.');
+      return;
+    }
+    var q = m.q, o = m.o;
+    preview.match = m;
+    put(el('briefRoute'), o.A.code + ' → ' + o.B.code);
+    put(el('briefLeg'), q.ac.id + ' · ' + (q.ferry ? Prefs.dist(q.ferry) + ' empty from ' + q.at.city + ' · ' : '') +
+        o.A.city + ' → ' + o.B.city + ' · ' + Prefs.dist(o.dist));
+    put(el('briefPay'), money(q.pay)); put(el('briefCost'), money(q.cost));
+    put(el('briefNet'), money(q.net)); el('briefNet').className = q.net > 0 ? 'good' : 'bad';
+    put(el('briefTime'), (q.free ? 'Ready now' : 'Departs in ' + wait(q.ready)) + ' · ' + wait(q.dur) + ' trip · Offer closes in ' + wait(Sim.closesAt(o.id) - t));
+    put(b, pendingFly[preview.ac] ? 'Booking…' : q.free ? 'Fly' : 'Fly next');
+    b.disabled = !!pendingFly[preview.ac];
+  }
   function wireJobs() {
+    el('backJobs').onclick = function () { closeBrief(true); };
+    el('briefFly').onclick = function () {
+      renderJobs();
+      if (!preview || this.disabled) return;
+      this.disabled = true; pendingFly[preview.ac] = true; fly(preview.id, preview.ac);
+    };
     drawRadius();
     el('jobRadius').onclick = function (e) { var b = e.target.closest('button'); if (b) setRadius(+b.getAttribute('data-km')); };
     el('jobCrew').onclick = function (e) { var b = e.target.closest('button'); if (b) setCrew(b.getAttribute('data-ac')); };
@@ -493,7 +563,17 @@ var UI = (function () {
     el('jobSort').onchange = function () { prefs.sort = this.value; prefs.flip = false; savePrefs(); drawWide(); renderJobs(); };
     Drop.wire(el('panel-jobs')); drawWide();
     el('jobWide').onclick = function () {
-      prefs.wide = !prefs.wide; kind = find = el('jobFind').value = ''; savePrefs(); drawWide(); renderJobs(); frameFleet();
+      var k = phone() ? 'mobileWide' : 'wide';
+      Prefs.set(k, !prefs[k]); homeOnly = profitOnly = advanced = false; kind = find = el('jobFind').value = ''; drawWide(); renderJobs(); frameFleet();
+    };
+    el('jobHome').onclick = function () { homeOnly = !homeOnly; drawWide(); renderJobs(); };
+    el('jobProfit').onclick = function () { profitOnly = !profitOnly; drawWide(); renderJobs(); };
+    el('jobClear').onclick = function () {
+      homeOnly = profitOnly = false; kind = find = el('jobFind').value = ''; drawWide(); renderJobs();
+    };
+    el('jobAdvanced').onclick = function () {
+      advanced = !advanced;
+      drawWide(); renderJobs();
     };
     el('jobKind').onclick = function (e) { var b = e.target.closest('button'); if (b) { kind = b.getAttribute('data-kind'); drawWide(); renderJobs(); } };
     el('jobFind').oninput = function () { find = this.value.trim().toLowerCase(); renderJobs(); };
@@ -508,9 +588,17 @@ var UI = (function () {
     box.addEventListener('click', function (e) {
       var n = e.target.closest('.job'), b = e.target.closest('[data-fly]'); if (!n) return;
       var id = n.getAttribute('data-id'), r = rows[id]; if (!r || r.gone) return;
-      if (b) { if (!b.disabled) { b.disabled = true; fly(id, r.ac); } return; }
+      if (b) { if (!b.disabled && !pendingFly[r.ac]) { pendingFly[r.ac] = true; b.disabled = true; fly(id, r.ac); } return; }
       var m = shown.filter(function (x) { return x.o.id === id; })[0];
       lit = id; renderJobs(); if (!m) return;
+      preview = { id:id, ac:m.q.ac.id, match:m };
+      sel = null; held = false;
+      el('panel-jobs').hidden = true;
+      el('routeBrief').hidden = false;
+      document.body.classList.add('previewing');
+      refreshBrief(m);
+      if (guide) guide.update('preview');
+      el('backJobs').focus({preventScroll:true});
       padMap(); map.fit([m.q.at, m.o.A, m.o.B], 45);
     });
     box.addEventListener('pointerover', function (e) {
@@ -522,12 +610,14 @@ var UI = (function () {
   }
   function fly(id, ac) {
     Store.accept(id, ac).then(function (res) {
+      delete pendingFly[ac];
       var m = shown.filter(function (x) { return x.o.id === id; })[0];
       Prefs.play('sndFly'); if (prefs.msgFly) toast(ac + (m && !m.q.free ? ' flies next' : ' is off') + (m ? ' to ' + (m.q.ferry ? m.o.A.city + ', then ' : '') + m.o.B.city : ''), 'good');
       if (rows[id]) { rows[id].el.remove(); delete rows[id]; }
+      if (preview && preview.id === id) closeBrief(true);
       if (lit === id) lit = null;
-      renderAll(); return res;
-    }).catch(function (e) { toast(e.message, 'bad'); renderAll(); });
+      renderAll(); if (guide) guide.update('dispatch'); return res;
+    }).catch(function (e) { delete pendingFly[ac]; toast(e.message, 'bad'); renderAll(); });
   }
 
   /* ====================================================================
@@ -536,12 +626,15 @@ var UI = (function () {
   var shop = '', spread = '';                // '', 'new' or 'used'; spread: the aircraft whose care is open
   function photo(id, cond) {
     Field.use(S); var u = solid && Field.portrait(id, cond);
-    return '<span class="photo">' + (u ? '<img alt="" src="' + u + '">' : '') + '</span>';
+    return '<span class="photo">' + (u ? '<img alt="" src="' + u + '">' : '<span aria-hidden="true">✈</span>') + '</span>';
   }
   function carries(ty) { return ty.seats ? ty.seats + ' seats' : ty.cargoT + ' t freight'; }
 
   function renderFleet() {
     var t = Sim.now(), lvl = Sim.levelOf(S.xp), cap = Sim.effect(S, 'stands');
+    var free = S.fleet.filter(function (a) { return Sim.isFree(S,a); }).length;
+    var flying = S.fleet.filter(function (a) { return Sim.onFlight(S,a.id); }).length;
+    put(el('fleetPulse'), free + ' ready   ·   ' + flying + ' flying   ·   ' + (S.fleet.length-free-flying) + ' preparing');
     put(el('fleetSum'), S.fleet.length + ' of ' + cap + ' stands used');
     var box = el('fleetList'), care = Care.on(S);
     if (shop === 'used' && !care) shop = 'new';
@@ -551,7 +644,7 @@ var UI = (function () {
     if (!shop) {
       if (!box.querySelector('.care [data-armed]')) html(box, S.fleet.map(function (a) {
         var ty = AC_BY_ID[a.type];
-        return '<article class="plane">' + photo(a.type, a.cond) + '<div><h3>' + a.id + '</h3><p>' + ty.name + '</p>' +
+        return '<article class="plane">' + photo(a.type, a.cond) + '<div><h3>' + a.id + '</h3><p>' + ty.name + ' · ' + carries(ty) + ' · ' + Prefs.dist(ty.range) + ' range</p>' +
                '<p class="state" data-ac="' + a.id + '"></p><p class="then" hidden></p><div class="acts"><button class="btn" data-find="' + a.id + '"></button><button class="quiet" data-follow="' + a.id + '">Follow</button>' +
                (care ? '<button class="quiet" data-spread="' + a.id + '" aria-expanded="' + (spread === a.id) + '">Look after</button>' : '') + '</div></div>' + (spread === a.id ? Care.panel(S, a) : Care.low(a) ? Care.meter(a) : '') + '</article>';
       }).join(''));
@@ -608,14 +701,16 @@ var UI = (function () {
   var bld = 'office';
   function sizeField() {
     if (!solid) return;
-    var small = window.innerWidth <= 860;
-    Field.resize(small ? { l: 0, r: 0, t: 60, b: Math.round(window.innerHeight * 0.42) } : { l: 10, r: 376, t: 70, b: 96 });
+    var small = phone(), top = el('flightGuide').hidden ? 60 : el('flightGuide').getBoundingClientRect().bottom + 8;
+    var bottom = window.innerHeight - el('bldList').getBoundingClientRect().top;
+    Field.resize(small ? { l: 0, r: 0, t: Math.min(top, window.innerHeight * 0.45), b: Math.min(bottom, window.innerHeight * 0.55) } : { l: 10, r: 376, t: top + 10, b: 96 });
   }
   /* bld is a building, 'lots' for the overview of your land, or 'lot1' to
      'lot6'. draft is what you are thinking of putting on an empty lot, and
      peek is on while the airport shows something you have not paid for. */
   var draft = '', peek = false;
   function pickBld(id) {
+    if (guide && mode === 'airport' && id === 'gates') guide.update('gates');
     if (id === bld && !draft && !peek && id !== 'lots') { Field.overview(); return; }        // a second click steps back
     bld = id; draft = ''; peek = false; Field.select(id, true); renderAirport(); el('bldDetail').scrollTop = 0;
     var on = el('bldList').querySelector('[aria-pressed=true]'), bar = el('bldList');
@@ -784,6 +879,7 @@ var UI = (function () {
   }
 
   function setMode(m) {
+    closeBrief(false);
     var was = mode; mode = m;
     document.body.setAttribute('data-mode', m);
     VIEWS.forEach(function (v) { el('tab-' + v).setAttribute('aria-current', v === m ? 'page' : 'false'); });
@@ -792,6 +888,7 @@ var UI = (function () {
     el('panel-accounts').hidden = m !== 'accounts'; el('panel-contracts').hidden = m !== 'contracts'; el('panel-settings').hidden = m !== 'settings';
     if (m === 'settings' && was !== m) Settings.render();
     if (m !== 'jobs') lit = null;
+    if (m === 'jobs' && was !== 'jobs' && phone() && (kind || find || homeOnly || profitOnly)) drawWide();
     if (was === 'airport' && m !== was) { draft = ''; peek = false; Field.preview(null); }
     held = false;
     renderAll();
@@ -799,15 +896,17 @@ var UI = (function () {
       if (was === 'airport') map.resize();
       if (m === 'jobs') frameFleet(); else padMap();
     }
+    if (guide) guide.update('view:' + m);
   }
   function renderAll() {
-    renderHeader(); renderTrips(); renderSelection(); Guide.render(mode, shop);
+    renderHeader(); renderTrips(); renderSelection();
     if (mode === 'jobs') renderJobs();
     if (mode === 'airport') renderAirport();
     if (mode === 'fleet') renderFleet();
     if (mode === 'accounts') Accounts.refresh(S, true);
     if (mode === 'contracts') Contracts.render(S);
     if (Store.mode === 'local') Sim.save(S);
+    if (guide) guide.update('sync');
   }
 
   /* ---- welcome back ---- */
@@ -871,23 +970,19 @@ var UI = (function () {
       changed: function (k) {
         if (k === 'units') drawRadius();
         if (k === 'color') rows = (clearRows(), {});
-        if (k === 'wide') { kind = find = el('jobFind').value = ''; drawWide(); }
+        if (k === 'wide' || k === 'mobileWide') { homeOnly = profitOnly = advanced = false; kind = find = el('jobFind').value = ''; drawWide(); }
         syncLayers(); renderHeader();
       },
+      guide: function () { if (guide) guide.resume(); },
       replace: function (save) {             // null starts over
         closing = true;                      // or the next frame would write the old one back
         if (save) Sim.save(save); else Sim.reset();
         location.reload();
       }
     });
-    Guide.wire(el('guide'), tools, get, function (what, f) {
-      if (what === 'flight') { if (f) showFlight(f); }
-      else if (what === 'shop') { shop = 'new'; setMode('fleet'); }
-      else if (what) { setMode(what); if (what === 'airport') pickBld('lots'); }
-      Guide.render(mode, shop);
-    });
     el('menuAcc').onclick = function () { el('menu').open = false; setMode('accounts'); };
     el('menuSet').onclick = function () { el('menu').open = false; setMode('settings'); };
+    el('menuGuide').onclick = function () { el('menu').open = false; if (guide) guide.resume(); };
     VIEWS.forEach(function (v) { el('tab-' + v).onclick = function () { setMode(v); }; });
     el('goWorld').onclick = function () { map.whole(AIRPORT_BY_CODE[S.home].lon); };
     el('goHome').onclick = function () { padMap(); map.fit(circle(AIRPORT_BY_CODE[S.home], 700), 24); };
@@ -908,12 +1003,54 @@ var UI = (function () {
     });
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return;
+      if (preview) closeBrief(true);
       all('details.pop[open]', function (d) { d.open = false; }); el('catchup').hidden = true;
       if (sel) { sel = null; renderSelection(); }
     });
-    window.addEventListener('resize', function () { if (mode === 'airport') sizeField(); else { map.resize(); drawWide(); padMap(); } });
+    window.addEventListener('resize', function () { if (mode === 'airport') sizeField(); else { map.resize(); drawWide(); padMap(); if (preview) { var m = preview.match; map.fit([m.q.at,m.o.A,m.o.B],45); } } });
 
-    setMode(prefs.open);
+    function guideLayout() {
+      var root = el('flightGuide'), space = root.hidden ? 0 : Math.ceil(root.getBoundingClientRect().height + 8);
+      var value = space + 'px';
+      if (document.body.style.getPropertyValue('--guide-space') !== value) {
+        document.body.style.setProperty('--guide-space', value);
+        if (mode === 'airport') sizeField(); else {
+          padMap();
+          if (preview) { var q = preview.match; map.fit([q.q.at,q.o.A,q.o.B],45); }
+        }
+      }
+    }
+    el('guideRoute').onclick = function () {
+      if (!recommended || mode !== 'jobs' || preview) return;
+      var row = rows[recommended.o.id];
+      if (row && !row.gone) row.el.querySelector(table() ? '.cells' : '.go').click();
+    };
+    function guideLive(step) {
+      var line = el('guideLive'), f = S.flights[0], msg = '';
+      if (step === 0) msg = S.home + ' · ' + S.fleet.length + ' aircraft' + ' · ' + money(S.cash);
+      if (step === 2 && mode === 'jobs' && !preview && Store.boardReady()) {
+        var m = recommended;
+        msg = m ? m.o.A.code + ' → ' + m.o.B.code + ' · +' + money(m.q.net) + ' · ' + wait(m.q.dur) :
+          (prefs.radius < 500 ? 'Try a wider pickup radius or wait for fresh jobs.' : 'Clear filters or wait for fresh jobs.');
+      }
+      if ((step === 3 || step === 8) && f) msg = f.acId + ' → ' + f.to + ' · ' + (f.arriveAt > Sim.now() ? 'Lands in ' + wait(f.arriveAt - Sim.now()) : 'Confirming arrival…');
+      if (step === 9) {
+        var entry = S.log.find(function (l) { return l.kind === 'flight'; });
+        if (entry) msg = 'Last flight · ' + money(entry.amount == null ? entry.pay - entry.cost - (entry.fee || 0) : entry.amount) + ' net';
+      }
+      if (step === 2 && preview) msg = '';
+      var showRoute = step === 2 && mode === 'jobs' && !preview && recommended && msg;
+      el('guideRoute').hidden = !showRoute;
+      if (showRoute) put(el('guideRoute'), 'Preview ' + msg + ' ›');
+      line.hidden = !msg || !!showRoute; put(line,msg);
+    }
+    function guideNavigate(m) {
+      setMode(m);
+      if (m === 'map') { padMap(); map.fit(circle(AIRPORT_BY_CODE[S.home], 700), 24); }
+    }
+    guide = Guide.create(S, { state: get, mode: function () { return mode; }, navigate: guideNavigate, layout: guideLayout, live: guideLive, preview: function () { return !!preview; } });
+    if (window.ResizeObserver) new ResizeObserver(guideLayout).observe(el('flightGuide'));
+    if (guide.initialView()) guideNavigate(guide.initialView()); else setMode(prefs.open);
     showCatchUp(gap, events);
 
     var lastSettle = 0, lastDraw = 0, lastFrame = 0;
@@ -923,7 +1060,7 @@ var UI = (function () {
         var mine = (ev || []).filter(function (e) { return e.by === 'you'; });
         mine.forEach(function (e) {
           var txt = (e.to ? e.ac + ' landed in ' + AIRPORT_BY_CODE[e.to].city : e.text) + (e.amount ? ', ' + money(e.amount) : '');
-          if (prefs.msgFly || !e.to) toast(txt, e.amount >= 0 && e.kind !== 'missed' ? 'good' : 'bad');
+          if (!(guide && guide.active() && e.kind === 'landed' && mode === 'accounts') && (prefs.msgFly || !e.to)) toast(txt, e.amount >= 0 && e.kind !== 'missed' ? 'good' : 'bad');
           Prefs.notify(txt);
         });
         if (mine.length) Prefs.play('sndLand');
@@ -949,12 +1086,13 @@ var UI = (function () {
         settle();
       }
       if (n - lastDraw > 250) {
-        lastDraw = n; renderHeader(); Levels.check(S, !el('catchup').hidden); Care.check(S, !el('catchup').hidden); renderTrips(); renderSelection(); Guide.render(mode, shop);
+        lastDraw = n; renderHeader(); Levels.check(S, !el('catchup').hidden); Care.check(S, !el('catchup').hidden); renderTrips(); renderSelection();
         if (mode === 'jobs') renderJobs();
         if (mode === 'fleet') renderFleet();
         if (mode === 'airport') renderAirport();
         if (mode === 'accounts') Accounts.refresh(S);
         if (mode === 'contracts') Contracts.render(S);
+        if (guide) guide.update('sync');
       }
       requestAnimationFrame(loop);
     })();

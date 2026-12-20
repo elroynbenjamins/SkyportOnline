@@ -23,6 +23,9 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: '20' }
 
+      - name: Test ordered new-player guide
+        run: npm run test:guide
+
       - name: Stand in for Supabase's auth schema
         run: |
           psql "$DB" -v ON_ERROR_STOP=1 <<'SQL'

@@ -13,7 +13,8 @@ var Settings = (function () {
       ['theme', 'Colours', '', [['system', 'Like my device'], ['light', 'Light'], ['dark', 'Dark']]],
       ['units', 'Distances', '', [['km', 'Kilometres'], ['mi', 'Miles']]],
       ['open', 'Start on', 'The screen you see first.', [['map', 'Map'], ['jobs', 'Jobs'], ['airport', 'Airport'], ['fleet', 'Fleet'], ['accounts', 'Accounts']]],
-      ['wide', 'Large job list', 'A table with more details, sorting and filters. The map gets smaller.'],
+      ['wide', 'Large job list on desktop', 'A table with more details, sorting and filters. The map gets smaller.'],
+      ['mobileWide', 'Full-screen jobs on phones', 'Show more jobs with the Map tab available separately.'],
       ['saver', 'Save battery', 'Draws less often, so movement looks less smooth.']
     ]],
     ['Map', [
@@ -23,7 +24,6 @@ var Settings = (function () {
       ['lights', 'City lights', ''], ['routes', 'Routes of other aircraft', 'Shown once you zoom in.'], ['labels', 'City names', ''], ['visited', 'Places you have flown', 'Marks every airport in your stamp book.']
     ]],
     ['Playing', [
-      ['guide', 'First steps', 'A card that shows a new airline what to do next.'],
       ['confirm', 'Ask before I spend', 'Buying and upgrading take a second click.'],
       ['msgFly', 'Flight messages', 'A short note when an aircraft leaves or lands.'],
       ['notify', 'Tell me when I’m in another tab', 'Your browser shows a message when an aircraft lands.']
@@ -50,6 +50,7 @@ var Settings = (function () {
   function render() {
     var groups = GROUPS.map(function (g) { return '<section><h2>' + g[0] + '</h2>' + g[1].map(row).join('') + '</section>'; });
     var S = state(), remote = Store.isRemote;
+    groups.push('<section><h2>Getting started</h2><div class="set"><div><b>First flight walkthrough</b><small>Resume or replay the guided tour. Your airline stays as it is.</small></div><button class="quiet" data-do="guide">Open guide</button></div></section>');
     groups.push('<section><h2>Your airline</h2>' +
       '<form class="set tall" id="setName"><label for="setNameIn"><b>Name</b></label><div class="line"><input id="setNameIn" maxlength="32" autocomplete="off" value="' + ui.esc(S.carrier) + '"><button class="btn">Rename</button></div></form>' +
       (S.color ? '<div class="set tall"><div><b id="setPaintL">Colour</b><small>On your aircraft, your airport and the ranking.</small></div><div class="paints" id="setPaint" role="radiogroup" aria-labelledby="setPaintL">' + Start.paints(S.color) + '</div></div>' : '') +
@@ -132,6 +133,7 @@ var Settings = (function () {
         Array.prototype.forEach.call(b.parentNode.children, function (x) { x.setAttribute('aria-pressed', x === b); });
       }
       var act = b.dataset.do;
+      if (act === 'guide') hooks.guide();
       if (act === 'out') Store.auth.signOut().then(function () { location.reload(); });
       if (act === 'claim') Auth.openClaim();
       if (act === 'save') {

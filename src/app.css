@@ -247,24 +247,14 @@ tbody th b{font-weight:800; margin-right:9px} tbody th small{font-size:13px; col
 .trips .idle[data-sick]{background:var(--ink); color:var(--paper)}
 .trips .idle span{font-weight:700; text-decoration:underline; text-underline-offset:3px}
 
-/* ---------- first steps ---------- */
-.guide{position:fixed; z-index:12; left:calc(396px + var(--edge) * 2); bottom:var(--edge); width:312px; padding:18px 20px 20px; border-radius:20px; display:grid; gap:8px}
-[data-mode=map] .guide{left:var(--edge)}
-[data-mode=airport] .guide{left:var(--edge); top:160px; bottom:auto}
-.guide h3{font-size:19px; font-weight:800} .guide p{font-size:14px; line-height:1.5; color:var(--ink-2)}
-.guide .btn{justify-self:start; margin-top:6px}
-.guide .x{position:absolute; right:8px; top:8px; width:36px; height:36px; border-radius:99px}
-.guide .marks{display:flex; gap:5px; list-style:none; margin:4px 40px 6px 0}
-.marks li{flex:1; height:5px; border-radius:5px; background:var(--rail)} .marks .on{background:var(--own)} .marks .at{background:var(--sign)}
-.marks span{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
-.far{display:grid; gap:4px; margin-top:4px} .far span{height:8px; border-radius:8px; background:var(--tint); overflow:hidden} .far i{display:block; height:100%; border-radius:8px; background:var(--own)}
-.far small{font-size:13px; font-weight:600}
-.guide ul{margin:4px 0 2px; padding:0; list-style:none; display:grid; gap:8px; font-size:14px; line-height:1.4} .guide li b{display:block}
-/* the button this step is about */
-[data-guide=fly][data-mode=jobs] .job:first-child [data-fly],[data-guide=next][data-mode=jobs] .job:first-child [data-fly],
-[data-guide=plane] .plane:not(.no):first-child [data-buy]{box-shadow:0 0 0 3px var(--paper),0 0 0 6px var(--sign); animation:here 1.6s ease-in-out infinite}
-@keyframes here{50%{box-shadow:0 0 0 4px var(--paper),0 0 0 10px #ffc62966}}
-[data-guide=fly] .trips .idle{display:none}
+/* ---------- the card for a new level, and for something told once ---------- */
+.levelup{position:fixed; z-index:13; left:calc(396px + var(--edge) * 2); bottom:var(--edge); width:312px; padding:18px 20px 20px; border-radius:20px; display:grid; gap:8px}
+[data-mode=map] .levelup{left:var(--edge)}
+[data-mode=airport] .levelup{left:var(--edge); top:160px; bottom:auto}
+.levelup h3{font-size:19px; font-weight:800} .levelup p{font-size:14px; line-height:1.5; color:var(--ink-2)}
+.levelup .btn{justify-self:start; margin-top:6px}
+.levelup .x{position:absolute; right:8px; top:8px; width:36px; height:36px; border-radius:99px}
+.levelup ul{margin:4px 0 2px; padding:0; list-style:none; display:grid; gap:8px; font-size:14px; line-height:1.4} .levelup li b{display:block}
 
 /* ---------- home airport ---------- */
 .local{position:fixed; left:calc(var(--edge) + 8px); top:88px; pointer-events:none; color:#fff; text-shadow:0 1px 10px #14283c99}
@@ -316,7 +306,7 @@ tbody th b{font-weight:800; margin-right:9px} tbody th small{font-size:13px; col
 .visa li span{grid-row:2; font-size:13.5px; color:var(--ink-2)} .visa .quiet{grid-row:1 / 3; grid-column:2; padding:7px 14px; font-size:14px; background:var(--soft)}
 
 /* ---- a new level ---- */
-.levelup{z-index:13} [data-mode=accounts] .levelup,[data-mode=contracts] .levelup{left:auto; right:var(--edge)} [data-levelup] #guide{display:none!important}
+[data-mode=accounts] .levelup,[data-mode=contracts] .levelup{left:auto; right:var(--edge)}
 .rank-up{display:flex; align-items:center; gap:13px; padding-right:36px} .rank-up b{flex:none; display:grid; place-items:center; width:48px; height:48px; border-radius:99px; background:var(--livery,var(--own)); color:#fff; font-size:21px; font-weight:800; animation:pop .5s var(--ease)}
 @keyframes pop{from{transform:scale(.4)}}
 
@@ -432,16 +422,13 @@ tbody th b{font-weight:800; margin-right:9px} tbody th small{font-size:13px; col
   [data-mode=jobs] .trips,[data-mode=fleet] .trips{bottom:auto; top:64px; right:52px; margin:0; padding:0 10px 30px}
   [data-mode=jobs] .trips button,[data-mode=fleet] .trips button{width:210px; padding:8px 13px}
   .sel{left:10px; right:10px; width:auto; bottom:152px} [data-mode=jobs] .sel,[data-mode=fleet] .sel{bottom:calc(60dvh + 8px)}
-  .guide,[data-mode=map] .guide{left:10px; right:10px; width:auto; bottom:186px; padding:13px 16px 15px; gap:4px}
-  [data-mode=fleet]:not([data-guide='']) .trips{display:none}
-  [data-mode=jobs] .guide,[data-mode=fleet] .guide{bottom:calc(60dvh + 8px)} [data-mode=airport] .guide{top:126px; bottom:auto}
   .guide h3{font-size:17px} .guide p{line-height:1.4} .sel:not([hidden])~.guide{display:none}
   .local{top:66px; left:16px} .local b{font-size:26px}
   .detail{inset:auto 0 60px; width:auto; max-height:calc(42dvh - 60px); padding:16px; gap:10px; border-radius:0}
   .detail:not(.land,.craft)>:is(p:first-of-type,h2){display:none} .detail:is(.land,.craft) h2{font-size:20px} .detail.craft>p{margin-top:-8px}
   #panel-accounts .title{flex-wrap:wrap} #panel-accounts header .seg{width:100%} #panel-accounts header .seg button{padding-inline:4px}
   .figs.book{grid-template-columns:auto 1fr; gap:18px 34px} .figs.book>:first-child{grid-column:auto} .book .goal{grid-column:1 / -1} .stamps{grid-template-columns:repeat(auto-fill,minmax(136px,1fr))} .paints{justify-content:space-between; gap:4px; max-width:340px; flex-wrap:nowrap}
-  body .guide.levelup{inset:auto 10px 70px; width:auto; max-height:70dvh; overflow:auto} .levelup ul{grid-template-columns:1fr 1fr; gap:10px 14px} .now{padding:0 0 10px; border-top:0}
+  body .levelup{inset:auto 10px 70px; width:auto; max-height:70dvh; overflow:auto} .levelup ul{grid-template-columns:1fr 1fr; gap:10px 14px} .now{padding:0 0 10px; border-top:0}
   .plane{grid-template-columns:112px 1fr; padding-inline:10px 16px} .photo{height:84px}
   .dock{left:0; right:0; bottom:42dvh; justify-content:flex-start} .dock>div{width:100%; border-radius:22px 22px 0 0; box-shadow:none}
   .dock button{min-width:104px}
@@ -452,3 +439,222 @@ tbody th b{font-weight:800; margin-right:9px} tbody th small{font-size:13px; col
   #noField{inset:30% 20px auto}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important; animation:none!important}}
+
+/* Getting started is a compact, non-modal coach. It never covers an action
+   or requires an artificial economy transaction. Reserve its measured height. */
+body{--guide-space:0px;--desk-top:calc(84px + var(--guide-space))}
+.guide{position:fixed;z-index:19;top:80px;left:var(--edge);right:var(--edge);border-radius:16px;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid var(--line)}
+.guide-copy{min-width:0;flex:1}
+.guide-kicker{display:flex;align-items:center;gap:10px;font-size:12px;font-weight:700;color:var(--ink-2)}
+.guide progress{width:64px;height:7px;accent-color:var(--own)}
+.guide h2{font-size:18px;margin:3px 0;font-weight:800}
+.guide p{font-size:14px;color:var(--ink-2);line-height:1.35}
+.guide-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.guide-actions button{min-height:44px;font-size:13px}
+.guide-target{outline:2px solid var(--good)!important;outline-offset:-2px;box-shadow:0 0 0 2px var(--paper)!important}
+#jobAdvanced{display:none}
+@media (width>860px){
+  .panel,.tools,.detail{top:var(--desk-top)}
+  .detail{max-height:calc(100% - var(--desk-top) - var(--edge))}
+  .local{top:calc(88px + var(--guide-space))}
+  .hud{top:calc(84px + var(--guide-space))}
+}
+/* Phone layout uses a real working area, not independent 60px offsets.
+   The map is a dedicated tab; expand/collapse Jobs for a route preview. */
+@media (width<=860px){
+  body{--edge:8px;--phone-top:calc(61px + env(safe-area-inset-top,0px));--phone-bottom:calc(60px + env(safe-area-inset-bottom,0px));--work-top:calc(var(--phone-top) + var(--guide-space));--airport-detail:clamp(110px,calc(34dvh - var(--guide-space) * .45),260px)}
+  .top-bar{top:calc(8px + env(safe-area-inset-top,0px));left:max(8px,env(safe-area-inset-left,0px));right:max(8px,env(safe-area-inset-right,0px));gap:6px;grid-template-columns:minmax(0,1fr) auto}
+  .brand{gap:6px;min-width:0;padding:5px 9px 5px 5px;min-height:44px}
+  .brand svg{width:28px;height:28px}
+  .brand b{font-size:14px}
+  .right{gap:5px;min-width:0}.gear{width:44px;height:44px}
+  .money summary{font-size:14px;min-height:44px;padding:4px 5px 4px 10px;gap:6px;white-space:nowrap}
+  .ring{width:29px;height:29px;flex:none;font-size:12px}
+  .tabs{inset:auto 0 0;min-height:var(--phone-bottom);height:var(--phone-bottom);max-height:var(--phone-bottom);padding:4px max(4px,env(safe-area-inset-right,0px)) calc(4px + env(safe-area-inset-bottom,0px)) max(4px,env(safe-area-inset-left,0px));align-items:center;gap:0;box-shadow:0 -1px 0 var(--line)}
+  .tabs button{flex:1 1 0;min-width:0;min-height:48px;height:48px;justify-content:center;gap:3px;padding:2px;font-size:11px;line-height:1.1}
+  .tabs svg{width:19px;height:19px}
+  .guide{top:var(--phone-top);left:8px;right:8px;padding:9px 10px;gap:7px;display:grid;border-radius:14px}
+  .guide h2{font-size:16px;margin:2px 0}
+  .guide p{font-size:13px;line-height:1.3}
+  .guide-actions{gap:6px;justify-content:flex-end}
+  .guide-actions button{min-height:40px;padding:5px 12px;font-size:12px}
+  .guide-actions #guidePause{background:transparent;color:var(--ink-2);text-decoration:underline;text-underline-offset:2px}
+  .guide:has(#guideAction[hidden]){display:block}
+  .guide:has(#guideAction[hidden]) .guide-kicker{padding-right:84px}
+  .guide:has(#guideAction[hidden]) progress{display:none}
+  .guide:has(#guideAction[hidden]) .guide-actions{position:absolute;top:0;right:3px}
+  .guide:has(#guideAction[hidden]) #guidePause{min-height:32px;padding:3px 6px;font-size:11px}
+  .guide:has(#guideAction[hidden]) .guide-copy{padding-top:2px}
+  .panel{bottom:var(--phone-bottom);min-height:0;max-height:calc(100dvh - var(--work-top) - var(--phone-bottom));width:auto;overflow:hidden}
+  #panel-jobs:not(.wide){height:max(150px,min(58dvh,calc(100dvh - var(--work-top) - var(--phone-bottom) - 96px)));top:auto}
+  #panel-jobs.wide,#panel-fleet,.page{top:var(--work-top);bottom:var(--phone-bottom);left:0;right:0;height:auto;border-radius:16px 16px 0 0}
+  #panel-jobs.wide .more-only{display:none}
+  #panel-jobs.wide #jobAdvanced{display:block;min-height:44px;font-size:13px;padding:5px 12px;margin-left:auto}
+  #panel-jobs.wide.advanced .more-only{display:flex}
+  #panel-jobs.wide.advanced #jobFind{display:block}
+  #panel-jobs .filters{gap:6px}
+  .panel header{padding:10px 12px 8px;gap:7px}
+  .panel h1{font-size:20px}
+  .panel .grow{width:44px;height:44px;margin:0}
+  .panel .title{align-items:center;gap:8px}
+  .panel .seg{min-width:0;gap:1px;padding:2px}
+  .panel .seg button{min-height:40px;min-width:0;padding:4px 3px;font-size:12px;white-space:normal;line-height:1.15;overflow-wrap:normal}
+  .sorter{gap:6px;font-size:12px}
+  .sorter .drop{min-height:40px;margin:0;padding:4px 5px;font-size:13px}
+  .crew{margin-inline:-12px;padding-inline:12px}.crew button{min-height:40px}
+  .job{grid-template-columns:minmax(0,1fr) minmax(74px,auto);gap:3px 8px;padding:10px 12px 12px;min-width:0}
+  .go{grid-template-columns:minmax(0,1fr) minmax(10px,.4fr) minmax(0,1fr);gap:4px 5px;min-width:0}
+  .sign{justify-self:start;padding:2px 5px;font-size:15px}
+  .go .from,.go .dest{max-width:none;min-width:0;font-size:13px}
+  .pay{min-width:0;gap:5px}.pay b{font-size:17px;white-space:nowrap}
+  .fly{min-width:74px;min-height:44px;padding:7px 10px;font-size:14px}
+  .facts{grid-column:1/-1;font-size:12.5px;line-height:1.35}
+  .ferry{font-size:12px;line-height:1.3}
+  .fuse{left:12px;right:12px}
+  .scroll{overflow-x:hidden;min-width:0}
+  .plane{grid-template-columns:minmax(82px,30%) minmax(0,1fr);gap:10px;padding:12px}
+  .plane .photo{height:80px}.plane .btn,.plane .quiet,.page .btn,.page .quiet{min-height:44px}
+  .page .scroll{padding:14px 12px 22px}
+  .page .title{flex-wrap:wrap;gap:7px}
+  .page .title .seg{flex:1}
+  .tools{top:calc(var(--work-top) + 4px);right:8px;gap:6px}
+  .tools .icon{width:44px;height:44px}
+  .widejobs[data-mode=jobs] :is(.trips,.sel,.tools),[data-mode=fleet] :is(.trips,.sel,.tools){display:none!important}
+  .trips,[data-mode=map] .trips{bottom:calc(var(--phone-bottom) + 8px);padding-bottom:8px}
+  [data-mode=jobs] .trips{top:calc(var(--work-top) + 4px);bottom:auto;right:58px}
+  [data-mode=jobs] .trips:has(button){max-height:100px}
+  .sel{bottom:calc(var(--phone-bottom) + 92px)}
+  [data-mode=jobs] .sel{bottom:auto;top:calc(var(--work-top) + 4px);right:60px;max-height:120px;overflow:auto}
+  .local{top:calc(var(--work-top) + 6px);left:12px}
+  .detail{bottom:var(--phone-bottom);height:var(--airport-detail);max-height:var(--airport-detail);padding:12px;gap:6px}
+  .detail:not(.land)>h2{display:block;font-size:17px}.detail .btn,.detail .quiet{min-height:44px}
+  .detail.land h2{font-size:17px}
+  .dock{bottom:calc(var(--phone-bottom) + var(--airport-detail));z-index:6}
+  .dock button{min-width:92px;min-height:48px;padding:7px 10px;font-size:13px}
+  .toast{top:var(--work-top);font-size:13px;max-width:calc(100vw - 24px)}
+  .authwrap{padding:12px;align-items:start;overscroll-behavior:contain}
+  .authcard{margin:auto;padding:20px 16px}
+  .startbox{top:30dvh;overflow-y:auto;min-height:0;padding:12px 14px calc(12px + env(safe-area-inset-bottom,0px))}
+  .startbox h1{font-size:20px}
+  .startlist{min-height:88px;margin:0 -14px}
+  .startlist button{min-height:44px;padding:8px 14px;grid-template-columns:42px minmax(0,1fr) minmax(0,auto)}
+  .startlist small{max-width:110px;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #noField{inset:calc(var(--work-top) + 32px) 15px auto}
+}
+@media(width<=350px){
+  .tabs button{font-size:10px}.tabs svg{width:18px;height:18px}
+  .brand b{font-size:12px}.brand svg{width:26px;height:26px}.brand{padding-right:6px}
+  .money summary{font-size:13px;gap:4px;padding-left:7px}.money .ring{width:26px;height:26px}
+  .guide p{font-size:12px}
+  .page .set{flex-wrap:wrap}
+}
+
+@media (width<=860px) and (height<=500px){
+  .guide{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+  .guide-actions{flex-direction:column;align-items:stretch}
+  .guide-actions button{min-height:32px;padding:4px 8px}
+  .startmap{display:none}.startbox{top:0}
+  body{--airport-detail:clamp(90px,calc(34dvh - var(--guide-space) * .45),180px)}
+}
+
+/* Consistent surfaces for flight planning and the first-session coach. */
+.guide{border:0;border-left:4px solid var(--own);background:linear-gradient(112deg,color-mix(in srgb,var(--good) 8%,var(--paper)),var(--paper) 80%);box-shadow:0 3px 14px #06192f26}
+.guide-kicker{color:var(--good);letter-spacing:.025em}
+#guideLive{font-size:13px;font-weight:750;color:var(--good);line-height:1.35}
+.guide-target{outline:2px solid var(--good)!important;outline-offset:-2px}
+.brief{position:fixed;z-index:12;bottom:16px;left:50%;transform:translateX(-50%);width:min(490px,calc(100% - 20px));padding:14px 16px;border-radius:20px;display:grid;gap:8px}
+.brief-head,.brief dl{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.brief-head strong{font-size:19px;white-space:nowrap}
+.brief button{min-height:44px;padding:8px 14px}
+.brief .btn,.fly.guide-target{background:var(--own);color:white}
+.brief dl{background:var(--tint);border-radius:12px;padding:9px 12px}
+.brief dl div:last-child{text-align:right}
+.brief dd{font-size:16px;font-weight:800}
+.brief dt,.brief p{font-size:13px;color:var(--ink-2)}
+.brief .btn:disabled{background:var(--tint);color:var(--ink-2)}
+body.previewing :is(.trips,.sel,.tools,.hud){display:none!important}
+#fleetPulse{padding:10px 16px;background:var(--tint);font-size:13px;font-weight:700;color:var(--ink-2);white-space:pre-wrap}
+.photo{display:grid;place-items:center;min-width:0;background:radial-gradient(ellipse,var(--soft),var(--tint) 75%);border-radius:15px;overflow:hidden}
+.photo img{min-height:0;min-width:0}
+.photo span{font-size:40px;color:var(--ink-3)}
+.plane .acts .btn,.plane [data-buy]:enabled{background:var(--own);color:#fff}
+.startbox .fine{font-weight:700;text-align:center}
+@media(width<=860px){
+  .guide{gap:4px;padding:9px 12px}
+  .guide:has(#guideAction[hidden]) #guideLive{margin-top:5px}
+  .guide:has(#guideAction[hidden]) #guidePause{min-height:40px;top:-3px;position:relative}
+  .tabs button[aria-current=page]{background:color-mix(in srgb,var(--good) 12%,transparent)}
+  .brief{bottom:calc(var(--phone-bottom) + 10px);padding:10px 12px;gap:6px;max-height:calc(100dvh - var(--work-top) - var(--phone-bottom) - 20px);overflow:auto}
+  .brief-head strong{font-size:16px}.brief dd{font-size:14px}.brief button{padding-inline:10px}
+  .brief p,.brief dt{font-size:12px}
+  .panel,.panel.wide,.page{background:var(--tint)}
+  .panel header,.page .scroll{background:var(--paper)}
+  #panel-jobs .scroll,#fleetList{padding:8px 9px 16px;scroll-padding-block:10px}
+  .job,.plane{background:var(--paper);border:1px solid var(--line);border-radius:16px;box-shadow:0 2px 3px #10253a08;overflow:hidden}
+  .job+.job,.plane+.plane{margin-top:8px}
+  .job.lit{border-color:var(--rail-2)}
+  .job:has(.guide-target){border-color:var(--good)}
+  .job .go{grid-template-columns:1fr minmax(12px,.55fr) 1fr}
+  .job .from,.job .dest{width:100%;max-width:100%;overflow:hidden}
+  .job .dest{text-align:right}
+  .job .facts em{color:var(--good)}
+  .job.soon .facts em{color:var(--bad)}
+  .job .fuse{height:3px;bottom:0;left:14px;right:14px}
+  .startbox .fine{display:block;font-size:12px;margin-top:6px}
+  .startbox .startcity{flex-shrink:0;min-height:48px}
+  .startbox>*:not(.startlist){flex-shrink:0}
+  .startbox .startlist{min-height:96px}
+  .startbox .startcity span{font-size:12px}
+  .startbox .startcity b{font-size:17px}
+  .startbox .btn{min-height:46px;white-space:normal}
+  .page .seg{flex-wrap:wrap;border-radius:16px}
+  .page .seg button{flex:1 1 auto;padding-inline:5px}
+  .page .scroll{overflow-x:auto}
+  .page .set .quiet,.plane .btn,.detail .btn{white-space:normal}
+  .detail:not(.land)>p:first-of-type{display:block;font-size:13px}
+  #jobFind{font-size:16px}
+  #panel-jobs.advanced.wide{overflow-y:auto;display:block}
+  #panel-jobs.advanced.wide .scroll{overflow:visible}
+  #panel-jobs.advanced.wide .title{position:sticky;top:0;background:var(--paper)}
+}
+@media(width<=860px) and (height<=620px){
+  #panel-jobs,#panel-fleet,.page{overflow-y:auto;display:block}
+  #panel-jobs .scroll,#fleetList,.page .scroll{overflow:visible}
+  .startbox{top:18dvh}
+  .guide p{font-size:12px}
+}
+@media(width<=860px) and (height<=500px){
+  .startbox{top:0}
+  .guide{display:grid;grid-template-columns:1fr auto;max-height:32dvh;overflow:auto}
+  .guide-actions{grid-row:1/3;grid-column:2}
+  .guide:has(#guideAction[hidden]) .guide-actions{grid-row:auto;grid-column:auto}
+  .guide h2{font-size:14px}
+  .detail{height:30dvh;max-height:30dvh}
+  .dock{bottom:calc(var(--phone-bottom) + 30dvh)}
+}
+
+.job-options{display:flex;gap:6px;flex-wrap:wrap}
+.job-options button{background:var(--tint);padding:8px 12px;border-radius:20px;font-size:13px;font-weight:700;min-height:40px}
+.job-options [aria-pressed=true]{background:var(--own);color:white}
+#jobClear{color:var(--ink-2);background:transparent;text-decoration:underline}
+@media(width<=860px){.job-options button{padding-inline:9px;min-height:44px}}
+
+#guideRoute{display:block;color:var(--good);font-weight:750;font-size:13px;min-height:40px;padding:4px 0}
+#guideRoute:hover{text-decoration:underline}
+
+@media(width<=860px){
+  #panel-accounts .title{display:grid;grid-template-columns:1fr;gap:6px}
+  #panel-accounts .title .seg{flex-wrap:nowrap}
+  #panel-accounts .title .seg button{min-height:36px}
+  .local{background:#10263ed9;border-radius:12px;padding:6px 10px;display:flex;gap:8px;align-items:center;font-size:13px}
+  .local b{font-size:17px}
+  #startGo:enabled{background:var(--own);color:white;transition:none}
+  .guide:has(#guideAction[hidden]) #guideRoute{min-height:36px}
+  .guide:has(#guideAction[hidden]) #guidePause{padding-inline:9px}
+}
+@media(width<=860px) and (height<=620px){
+  .startbox .fld input{padding:9px 12px}
+  .startbox .startlist{min-height:68px}
+  .startbox h1{font-size:18px}
+  .startbox .startcity{min-height:38px}
+}

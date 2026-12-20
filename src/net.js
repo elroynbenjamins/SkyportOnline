@@ -295,6 +295,7 @@ var Store = (function () {
       if (Date.now() - boardCache.at > 4000) {
         var mine = boardCache; mine.at = Date.now();
         rpc('aerovia_board', { p_radius: radius }).then(function (rows) {
+          mine.failed = false;
           mine.rows = (rows || []).map(function (r) {
             return {
               id: r.offer_id,
@@ -305,11 +306,12 @@ var Store = (function () {
               mult: 1                         // the server has no congestion model
             };
           }).filter(function (r) { return r.A && r.B && r.want; });
-        }).catch(function () {});
+        }).catch(function () { mine.failed = true; });
       }
       return boardCache.rows || [];
     },
     boardReady: function () { return !!boardCache.rows; },
+    boardFailed: function () { return !!boardCache.failed; },
     accept: function (offerId, acId) {
       var a = Sim.findAc(S, acId);
       if (!a) return Promise.reject(new Error('No such aircraft.'));

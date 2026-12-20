@@ -97,7 +97,7 @@ src/prefs.js  this player's settings, units, sounds, play time
 src/accounts.js statistics, logbook and the ranking
 src/contracts.js the contracts screen
 src/settings.js the settings screen, with backup and restore
-src/guide.js  the first steps: a card that follows a new airline along
+src/guide.js  the first-flight walkthrough: ten ordered steps, kept per airline
 src/levels.js the card for a new level: what it opened
 src/care.js   looking after an aircraft: condition, service, the empty flight
               home, selling, and the second-hand market
@@ -196,6 +196,10 @@ take first. Online, one leaves for every airline played in the last 14 days,
 until twelve are left (`aerovia.npc_count()`). The game does not label them.
 
 Not built: alliances, bidding on contracts, daily goals and rail.
+
+## Development roadmap
+
+See [the community-feedback roadmap](docs/COMMUNITY_FEEDBACK_ROADMAP.md) for prioritized aviation adaptations of adjacent-game player feedback, existing feature coverage, implementation gaps and acceptance criteria. This is a living discovery backlog, not a release commitment; validate against Aerovia player feedback before implementation.
 
 ## Licence
 

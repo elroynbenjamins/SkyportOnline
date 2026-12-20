@@ -113,5 +113,12 @@ for (const [lvl, gameMin] of [[1, 45], [2, 35], [3, 28], [4, 22], [5, 18]]) {
     (gameMin * 60) / Sim.TIME_SCALE,
     sql(`select extract(epoch from aerovia.turnaround(${lvl}))::numeric(12,4)::float8`));
 }
+// 9. who may call what: a visitor who is not signed in gets these and no more
+//    (0015_signed_in_only.sql). A new function that forgets to close itself fails here.
+const OURS = "(n.nspname = 'aerovia' or (n.nspname = 'public' and left(p.proname, 8) = 'aerovia_'))";
+check('functions open to visitors', 'aerovia.level_of,aerovia.my_airline,public.aerovia_npc_count',
+  sql(`select string_agg(f, ',' order by f) from (select distinct n.nspname || '.' || p.proname f from pg_proc p join pg_namespace n on n.oid = p.pronamespace where ${OURS} and has_function_privilege('anon', p.oid, 'execute')) x`));
+check('functions closed to players', '',
+  sql(`select coalesce(string_agg(p.proname, ','), '') from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and left(p.proname, 8) = 'aerovia_' and not has_function_privilege('authenticated', p.oid, 'execute')`));
 console.log(fails ? `\n${fails} parity failure(s)` : '\nall parity checks passed');
 process.exit(fails ? 1 : 0);

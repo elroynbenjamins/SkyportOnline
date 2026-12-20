@@ -120,6 +120,7 @@ supabase/migrations/
   0012_computer_airlines.sql  computer airlines that take jobs while players are few
   0013_identity.sql      the colour of an airline and the places it has been
   0014_condition.sql     wear, service, flying home empty, second-hand and selling
+  0015_signed_in_only.sql  visitors who are not signed in can look, not act
 ```
 
 ## The three things worth stealing

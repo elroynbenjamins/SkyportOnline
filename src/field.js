@@ -20,6 +20,7 @@ var Field = (function () {
   var cam = { x: 0, y: -6, yaw: -0.62, pitch: 0.60, k: 5 }, inset = { l: 0, r: 0, t: 0, b: 0 };
   var site = null, siteKey = '', selected = 'office', framed = 0;
   var planeMesh = {}, prog, shProg, shTex, shFbo, SH = 3072;
+  var there = [], chase = false;                        // your aircraft on the ground, and whether the view follows one
   var idea = null, glide2 = null, rise = null, sky0 = '', calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /* ---------------- colour ---------------- */
@@ -130,9 +131,11 @@ var Field = (function () {
   function bitmap(text, px) {
     var c = document.createElement('canvas'), font = '800 ' + px + 'px Figtree, sans-serif';
     var g = c.getContext('2d'); g.font = font;
-    var w = Math.ceil(g.measureText(text).width) + 2, h = px + 4;
+    var gap = text.length > 2 ? 1.4 : 0, wide = function (x) { return Math.round(g.measureText(x).width + gap); };      // or L and I read as a U
+    var w = text.split('').reduce(function (n, x) { return n + wide(x); }, 0) + 3, h = px + 4;
     c.width = w; c.height = h;
-    g = c.getContext('2d'); g.font = font; g.fillStyle = '#fff'; g.fillText(text, 1, px);
+    g = c.getContext('2d'); g.font = font; g.fillStyle = '#fff';
+    var at = 1; text.split('').forEach(function (x) { g.fillText(x, at, px); at += wide(x); });
     var d = g.getImageData(0, 0, w, h).data;
     return { w: w, h: h, on: function (q, r) { return d[(r * w + q) * 4 + 3] >= 120; } };
   }
@@ -165,9 +168,9 @@ var Field = (function () {
     b75f:  { len: 16.6, span: 14.0, r: 1.08, sweep: 1, freight: 1 },
     a333:  { len: 18.6, span: 16.2, r: 1.46, sweep: 1 }
   };
-  function buildPlane(id, col) {
+  function buildPlane(id, col, worn) {
     var s = SHAPE[id], m = new Mesh(), L = s.len, r = s.r, h = L / 2, zc = r + (s.high ? 0.5 : 0.95);
-    var body = 0xf2eee2, trim = C.dark, pale = 0xdedacd;
+    var body = worn ? 0xcfc6ae : 0xf2eee2, trim = C.dark, pale = worn ? 0xbdb59f : 0xdedacd;
 
     /* fuselage, nose at +x, tail cone in company colour */
     m.tube([
@@ -241,9 +244,16 @@ var Field = (function () {
            [[fx - o, -0.06, fz + fh], [fx - o - fc * 0.52, -0.06, fz + fh], [fx - o - fc * 0.52, 0.06, fz + fh], [fx - o, 0.06, fz + fh]], col);
     m.cyl(nx, 0, 0, 0.42, 0.18, 8, trim);
     m.box(nx - 0.06, -0.06, 0.2, nx + 0.06, 0.06, zc - r * 0.5, C.steel);
+    /* panels that were replaced but never painted, and soot */
+    if (worn) [-1, 1].forEach(function (q) {
+      [[0.30, 0.10, 0.42, 0xa9a18a], [-0.16, 0.13, -0.35, 0x8f897a], [-0.40, 0.09, 0.3, 0xe6dfcc]].forEach(function (w, n) {
+        if (n === 1 || q === (n ? 1 : -1)) m.box(h * w[0], q * r * 0.88, zc - r * 0.42, h * (w[0] + w[1]), q * r * 0.985, zc - r * 0.02, w[3]);
+      });
+    });
     return upload(m);
   }
-  function plane(type, tail) { var k = type + tail; return planeMesh[k] || (planeMesh[k] = buildPlane(type, tail)); }
+  function plane(type, tail, worn) { var k = type + tail + (worn ? 'w' : ''); return planeMesh[k] || (planeMesh[k] = buildPlane(type, tail, worn)); }
+  function shabby(cond) { return cond != null && cond < BANDS[0].from; }
 
   /* ---------------- props ---------------- */
   function pole(m, x, y, h, n) {
@@ -548,7 +558,7 @@ var Field = (function () {
     });
   }
   function coachMesh(end) {
-    return prop(end ? 'loco' : 'coach', function (m) {
+    return prop((end ? 'loco' : 'coach') + C.brand, function (m) {
       var x1 = end ? 2.6 : 4;
       m.box(-4, -1.1, 0.5, x1, 1.1, 3.4, C.paint, C.wall2); m.box(-4, -1.14, 0.9, x1, 1.14, 1.4, C.brand);
       m.box(-3.6, -1.15, 1.9, x1 - 0.4, 1.15, 2.8, C.dark, null, 0.9);
@@ -559,11 +569,14 @@ var Field = (function () {
       m.box(-3.4, -0.9, 0, -1.8, 0.9, 0.5, C.dark); m.box(1.2, -0.9, 0, 2.8, 0.9, 0.5, C.dark);
     });
   }
-  function moves() {
+  function moves(list, crew) {
     var p = site.plan, X = p.X, sec = Date.now() / 1000, out = [], R = Sim.rnd2, i, paint = [0xe8e6de, C.red, C.blue, 0x39464a, C.orange, 0x9aa3a5];
     var add = function (mesh, x, y, z, yaw, size) {
       if (size > 0.01) out.push({ mesh: mesh, m: model({ x: x, y: y, z: z, yaw: yaw, pitch: 0, size: size }) });
     };
+    crew.length = 0;
+    list.forEach(function (q) { if (q.serve != null) serve(q, add, crew); if (q.care != null) mend(q, add, crew, sec); });
+    kerb(p, sec, add, paint); strollers(p, sec, crew);
     var edge = function (x) { return 1 - smooth(X - 9, X - 3, Math.abs(x)); };          // nothing drives off the slab
     for (i = 0; i < 3 + site.gates * 2; i++) {
       var way = i % 2 ? 1 : -1, v = 9 + (i % 2);                  // one speed a lane, so nobody drives through anybody
@@ -586,6 +599,214 @@ var Field = (function () {
       }
     });
     return out;
+  }
+
+  /* ---------------- the turnaround ----------------
+     What happens round an aircraft between its landing and its next flight.
+     `u` runs from 0 to 1 over that time, so a reload picks it up where it
+     was and a better hangar makes everybody walk faster. */
+  var STEPS = [[0.10, 'Steps on the way', 'Loader on the way'], [0.40, 'Passengers are getting off', 'Unloading the freight'],
+               [0.50, 'Cleaning and fuelling', 'Fuelling'], [0.86, 'Passengers are boarding', 'Loading the freight'], [1, 'Ready in a moment', 'Ready in a moment']];
+  function stepOf(u, freight) { for (var i = 0; i < 4 && u >= STEPS[i][0]; i++); return STEPS[i][freight ? 2 : 1]; }
+
+  /* A route walked by distance, with the corners cut a little. */
+  function route(pts) {
+    var at = [0]; for (var i = 1; i < pts.length; i++) at.push(at[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    var spot = function (d) {
+      for (var i = 1; i < pts.length; i++) if (d <= at[i] || i === pts.length - 1) {
+        var u = Math.max(0, Math.min(1, (d - at[i - 1]) / ((at[i] - at[i - 1]) || 1)));
+        return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * u, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * u];
+      }
+    };
+    return { len: at[at.length - 1], to: at, at: function (d) {
+      var a = spot(d - 0.7), b = spot(d + 0.7), c = spot(d);
+      return { x: (a[0] + b[0] + c[0] * 2) / 4, y: (a[1] + b[1] + c[1] * 2) / 4, yaw: Math.atan2(b[1] - a[1], b[0] - a[0]) };
+    } };
+  }
+  function tugMesh() { return prop('tug' + C.brand, function (m) { m.box(-0.9, -0.5, 0.2, 0.9, 0.5, 0.75, C.yellow); m.box(-0.5, -0.45, 0.75, 0.35, 0.45, 1.3, C.dark, C.wall); }); }
+  function trolleyMesh(full) {
+    return prop('trolley' + full + C.brand, function (m) {
+      m.box(-0.85, -0.5, 0.2, 0.85, 0.5, 0.42, C.dark, C.steel);
+      if (full) { m.box(-0.75, -0.42, 0.42, -0.1, 0.42, 0.95, 0x8a5a3c); m.box(-0.05, -0.42, 0.42, 0.4, 0.3, 0.85, C.blue); m.box(0.42, -0.3, 0.42, 0.78, 0.42, 1.05, 0x39464a); }
+      m.box(-0.85, -0.5, 1.2, 0.85, 0.5, 1.28, C.brand); [-0.8, 0.8].forEach(function (x) { m.box(x - 0.04, -0.46, 0.4, x + 0.04, 0.46, 1.2, C.steel); });
+    });
+  }
+  function bowserMesh() { return prop('bowser', function (m) { bowser(m, 0, 0); m.box(-0.2, -1, 0.5, 0.3, -0.78, 1.1, C.red); }); }
+  /* steps up to the door, or a lift for freight; the door is at 0, 0 */
+  function stepsMesh(type, z) {
+    return prop('steps' + type + C.brand, function (m) {
+      if (SHAPE[type].freight) {
+        m.box(-2.7, -0.9, 0.15, -0.2, 0.9, 0.5, C.yellow, C.dark); m.box(-2.6, -0.85, z - 0.16, -0.05, 0.85, z, C.steel, C.roof);
+        [-0.7, 0.7].forEach(function (y) { m.hexa([[-2.5, y - 0.06, 0.5], [-2.3, y - 0.06, 0.5], [-2.3, y + 0.06, 0.5], [-2.5, y + 0.06, 0.5]], [[-0.5, y - 0.06, z - 0.16], [-0.3, y - 0.06, z - 0.16], [-0.3, y + 0.06, z - 0.16], [-0.5, y + 0.06, z - 0.16]], C.yellow); });
+        return;
+      }
+      for (var i = 0; i < 6; i++) m.box(-2.5 + i * 0.36, -0.5, 0.1, -2.12 + i * 0.36, 0.5, 0.15 + (z - 0.15) * (i + 1) / 6, C.wall2, C.roof);
+      m.box(-0.36, -0.5, z - 0.12, 0, 0.5, z, C.wall2, C.roof); m.box(-0.3, -0.45, 0.1, -0.1, 0.45, z - 0.1, C.steel);
+      [-0.56, 0.5].forEach(function (y) { m.hexa([[-2.5, y, 0.55], [-0.35, y, z + 0.35], [-0.35, y + 0.06, z + 0.35], [-2.5, y + 0.06, 0.55]], [[-2.5, y, 0.68], [-0.35, y, z + 0.48], [-0.35, y + 0.06, z + 0.48], [-2.5, y + 0.06, 0.68]], C.brand); });
+    });
+  }
+
+  function serve(q, add, crew) {
+    var s = SHAPE[q.type], u = q.serve, L = s.len, r = s.r, x = q.x, y = q.y, near = q.row === 'a', hw = near ? 8.2 : 6.1, side, k;
+    var out = near ? 12.2 : -19.4, road = near ? 8.2 : -21.7, doorY = y + L / 2 - r * 2.8, doorX = x - r * 0.93, z = r + (s.high ? 0.5 : 0.95) - r * 0.35;
+    var fade = function (py) { return near ? 1 : 1 - smooth(-21.6, -19.9, py); };          // the far row has no building to come out of
+    var along = function (a, b, c, d) { return u < c ? smooth(a, b, u) : 1 - smooth(c, d, u); };
+
+    /* steps, straight out to the door and back */
+    k = out + (doorY - out) * along(0.01, 0.10, 0.88, 0.96);
+    if (u > 0.01 && u < 0.96) add(stepsMesh(q.type, z), doorX, k, 0, 0, fade(k));
+
+    /* luggage: a tug and two trolleys, round the wing tip to the hold and out again */
+    var yb = y - L * 0.24, back = x + r + 1.8, R = route([[x + hw, out], [x + hw, yb], [back, yb], [back, yb - 2.8], [x + hw, yb - 2.8], [x + hw, out]]);
+    var stop = R.to[2] - 0.4, d = u < 0.5 ? stop * smooth(0.05, 0.16, u) : stop + (R.len + 4.6 - stop) * smooth(0.58, 0.74, u);
+    if (u > 0.05 && u < 0.74) for (k = 0; k < 3; k++) {
+      side = d - k * 2.05; if (side < 0 || side > R.len) continue;
+      var c = R.at(side); add(k ? trolleyMesh(u > 0.24 ? 1 : 0) : tugMesh(), c.x, c.y, 0, c.yaw, fade(c.y));
+    }
+
+    /* fuel: in front of the wing, then back the way it came */
+    var fx = x + Math.min(4.1, Math.max(r + 1.6, s.span * 0.3)), fy = y + (s.sweep ? 0.03 : 0.10) * L + 2.7, F = route([[fx + 1.5, out], [fx + 0.2, road - 0.6], [fx, Math.min(fy, road - 1.4)]]);
+    if (u > 0.26 && u < 0.72) { c = F.at(F.len * along(0.26, 0.36, 0.62, 0.72)); add(bowserMesh(), c.x, c.y, 0, c.yaw, 0.8 * fade(c.y)); }
+
+    /* and the people, one behind the other */
+    var foot = doorX - 2.6, go = [[doorX + 0.2, doorY, z], [doorX - 0.3, doorY, z], [foot, doorY, 0.1], [foot - 0.5, doorY + 0.5, 0.1], [foot - 0.4, out - 1, 0.1]];
+    var n = s.freight ? 4 : Math.min(13, 4 + Math.round(AC_BY_ID[q.type].seats / 12));
+    line(crew, go, n, (u - 0.11) / 0.29, q.seed, s.freight, near); line(crew, go.slice().reverse(), n, (u - 0.5) / 0.36, q.seed + 50, s.freight, near);
+  }
+  /* ---- in for a service: platforms against it, a van, cones and lamps ---- */
+  function dockMesh(z) {
+    return prop('dock' + z.toFixed(1), function (m) {
+      [-1.3, 1.2].forEach(function (x) { [-0.5, 0.4].forEach(function (y) { m.box(x, y, 0, x + 0.1, y + 0.1, z + 0.75, C.yellow); }); });
+      m.box(-1.35, -0.55, z - 0.1, 1.35, 0.55, z, C.steel, C.roof);
+      m.box(-1.35, -0.55, z + 0.68, 1.35, -0.47, z + 0.76, C.yellow);
+      for (var i = 1; i < 5; i++) m.box(1.32, -0.3, z * i / 5, 1.4, 0.3, z * i / 5 + 0.07, C.steel);
+    });
+  }
+  function kitMesh() {
+    return prop('kit' + C.brand, function (m) {               // everything that stands on the ground, the van at 0, 0
+      m.box(-1.5, -0.62, 0.3, 0.55, 0.62, 1.55, C.wall, C.roof); m.box(0.55, -0.6, 0.3, 1.35, 0.6, 0.95, C.wall, C.brand); m.box(0.5, -0.56, 0.95, 0.95, 0.56, 1.4, C.glass, C.roof);
+      m.box(-1.52, -0.64, 0.62, 0.56, 0.64, 0.86, C.brand); m.box(0.6, -0.2, 1.4, 0.8, 0.2, 1.54, 0xffa726, null, 2);
+      [-0.95, 0.85].forEach(function (x) { m.box(x - 0.25, -0.68, 0, x + 0.25, 0.68, 0.46, C.dark); });
+    });
+  }
+  function lampMesh() {
+    return prop('lamp', function (m) {
+      m.box(-0.35, -0.35, 0, 0.35, 0.35, 0.3, C.yellow, C.dark); m.box(-0.05, -0.05, 0.3, 0.05, 0.05, 2.5, C.steel); m.box(-0.45, -0.1, 2.5, 0.45, 0.12, 2.95, 0xfff1c9, null, 2);
+    });
+  }
+  function coneMesh() { return prop('cone', function (m) { m.box(-0.22, -0.22, 0, 0.22, 0.22, 0.06, C.dark); m.cyl(0, 0, 0.06, 0.62, 0.15, 6, C.orange, C.paint, 0.04); }); }
+  function mend(q, add, crew, sec) {
+    var s = SHAPE[q.type], L = s.len, r = s.r, zc = r + (s.high ? 0.5 : 0.95), near = q.row === 'a', x = q.x, y = q.y, i;
+    var ey = s.span * (s.prop ? 0.21 : 0.185), wing = y + L * (s.high ? 0.10 : 0.13), z = Math.max(0.9, zc - r * 0.4), side = q.seed % 2 ? 1 : -1;
+    add(dockMesh(z), x + side * ey, wing + 1.5, 0, 0, 1);
+    add(dockMesh(z), x - side * (r + 0.75), y + L * 0.28, 0, Math.PI / 2, 1);
+    add(kitMesh(), x - side * (r + 2.6), y - L * 0.14, 0, side > 0 ? 1.1 : 2.0, 0.95);
+    add(lampMesh(), x + side * (ey + 2.2), wing + 2.6, 0, side * 0.8, 1); add(lampMesh(), x - side * (r + 1.9), y + L * 0.42, 0, -side * 0.7, 1);
+    for (i = 0; i < 4; i++) add(coneMesh(), x + (i < 2 ? -1 : 1) * Math.min(s.span / 2, near ? 7.6 : 5.6), y + (i % 2 ? 0.2 : -0.16) * L, 0, 0, 1);
+    /* three mechanics: one at the engine, one at the door, one fetching things */
+    var w = 0.5 - 0.5 * Math.cos(sec * 0.35 + q.seed), bob = Math.sin(sec * 0.9 + q.seed) * 0.8;
+    crew.push([x + side * ey + bob, wing + 1.35, z, 5], [x - side * (r + 0.75), y + L * 0.28 + bob * 0.8, z, 0],
+              [x - side * (r + 2.2 - w * 0.9), y - L * 0.06 + w * L * 0.24, 0.1, 5]);
+  }
+  function line(crew, pts, n, u, seed, freight, near) {
+    if (u <= 0 || u >= 1) return;
+    var at = [0], i, j; for (i = 1; i < pts.length; i++) at.push(at[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]));
+    for (i = 0; i < n; i++) {
+      var d = (u - i / n * 0.62) / 0.38 * at[at.length - 1]; if (d <= 0 || d >= at[at.length - 1]) continue;
+      j = 1; while (d > at[j]) j++;
+      var a = pts[j - 1], b = pts[j], w = (d - at[j - 1]) / (at[j] - at[j - 1]), o = freight ? 0 : (Sim.rnd2(seed, i) - 0.5) * 0.5, py = a[1] + (b[1] - a[1]) * w;
+      if (!near && py > -21.2) continue;
+      crew.push([a[0] + (b[0] - a[0]) * w + (j > 2 ? o : 0), py + (j < 3 ? o * 0.6 : 0), a[2] + (b[2] - a[2]) * w, freight ? 6 : Math.floor(Sim.rnd2(seed + 9, i) * 6)]);
+    }
+  }
+
+  /* Small figures, all in one buffer: there can be a hundred. */
+  var figures = null, crowd = null;
+  function crowdMesh(crew) {
+    if (!figures) figures = [0x2f5f8a, 0xb9573f, 0xe9e3d3, 0x2b3335, 0x7b6a9a, 0xd09a3a, 0].map(function (col, i) {
+      var m = new Mesh();
+      if (i === 6) { m.box(-0.6, -0.6, 0, 0.6, 0.6, 0.22, C.dark, C.steel); m.box(-0.52, -0.52, 0.22, 0.52, 0.52, 1.05, 0xb08a5a, 0xc7a273); }
+      else { m.box(-0.12, -0.09, 0, 0.12, 0.09, 0.32, 0x39464a); m.box(-0.15, -0.11, 0.32, 0.15, 0.11, 0.72, col); m.box(-0.09, -0.09, 0.72, 0.09, 0.09, 0.94, [0xe3b591, 0xa8714d, 0x6f4a35][i % 3], [0x3a2b22, 0x6b5138, 0x1f1a18][i % 3]); }
+      return new Float32Array(m.d);
+    });
+    var size = 0, at = 0; crew.forEach(function (c) { size += figures[c[3]].length; });
+    if (!crowd) { crowd = upload({ d: [] }); crowd.room = 0; }
+    if (size > crowd.room) { crowd.room = size * 2; crowd.d = new Float32Array(crowd.room); }
+    if (size) crew.forEach(function (c) {
+      var f = figures[c[3]]; crowd.d.set(f, at);
+      for (var i = at, end = at + f.length; i < end; i += 11) { crowd.d[i] += c[0]; crowd.d[i + 1] += c[1]; crowd.d[i + 2] += c[2]; }
+      at += f.length;
+    });
+    gl.bindBuffer(gl.ARRAY_BUFFER, crowd.b); if (size) gl.bufferData(gl.ARRAY_BUFFER, crowd.d.subarray(0, size), gl.DYNAMIC_DRAW);
+    crowd.n = size / 11; return crowd;
+  }
+
+  /* ---------------- in front of the terminal ---------------- */
+  function busMesh() {
+    return prop('bus' + C.brand, function (m) {
+      m.box(-3.3, -0.9, 0.35, 3.3, 0.9, 2.4, C.paint, C.wall2); m.box(-3.32, -0.93, 0.6, 3.32, 0.93, 1.05, C.brand); m.box(-2.9, -0.94, 1.3, 2.9, 0.94, 2.05, C.dark, null, 0.8);
+      m.box(3.28, -0.75, 1.2, 3.34, 0.75, 2.1, C.dark); m.box(3.28, -0.7, 0.55, 3.36, 0.7, 0.75, 0xfff1c9, null, 2); m.box(-3.36, -0.7, 0.55, -3.28, 0.7, 0.75, 0xff4433, null, 2);
+      [-2.1, 2.1].forEach(function (x) { m.box(x - 0.45, -0.95, 0, x + 0.45, 0.95, 0.5, C.dark); });
+    });
+  }
+  /* off the main road, a stop at the doors, and back onto it */
+  function kerb(p, sec, add, paint) {
+    var n = 1 + site.gates, h = p.half - 3, loop = 46;
+    for (var i = 0; i < n; i++) {
+      var u = (sec + i * loop / n) % loop, round = Math.floor((sec + i * loop / n) / loop), sx = -h * 0.55 + i * h * 1.1 / Math.max(1, n - 1) * 0.8;
+      var go = glide([[-p.X, 72.2, 0, 0], [-h, 72.2, 0, 9], [-h, 32, 0, 14], [sx - 7, 32, 0, 17], [sx, 29.7, 0, 19, -1], [sx, 29.7, 0, 27], [sx + 7, 32, 0, 29, 1], [h, 32, 0, 32], [h, 72.2, 0, 37], [p.X, 72.2, 0, 46]], u);
+      if (u > 18.6 && u < 27.4) go.yaw = 0;
+      add(i ? carMesh(paint[Math.floor(Sim.rnd2(round, i + 40) * 6)], false) : busMesh(), go.x, go.y, 0.06, go.yaw, (1 - smooth(p.X - 9, p.X - 3, Math.abs(go.x))));
+    }
+  }
+  function strollers(p, sec, crew) {
+    for (var i = 0, n = 5 + site.gates * 3; i < n; i++) {
+      var v = 0.7 + Sim.rnd2(i, 61) * 0.5, w = i % 3 ? p.X * 2 - 16 : p.half * 2 - 12, q = (Sim.rnd2(i, 62) * w + sec * v) % w - w / 2;
+      crew.push([i % 2 ? q : -q, i % 3 ? (i % 2 ? 69.5 : 79.5) : 27.9 + Sim.rnd2(i, 63) * 0.4, 0.07, Math.floor(Sim.rnd2(i, 64) * 6)]);
+    }
+  }
+
+  /* ---------------- the weather ----------------
+     Only to look at. It follows from where the airport lies, the date and
+     the hour, so everybody at one airport sees the same sky. */
+  var DRY = 'AE QA KW SA OM EG IQ IR JO DZ NA PE'.split(' ');
+  var HARSH = 'CA RU KZ MN CN KR UA BY US'.split(' ');                                        // far from the sea: hotter summers, colder winters
+  function weather(t) {
+    var home = AIRPORT_BY_CODE[S.home], lat = Math.abs(home.lat), hour = hourAt(t, home), dry = DRY.indexOf(home.cc) >= 0 ? 0.3 : 0;
+    var year = Math.cos((t - Date.UTC(2031, 6, 22)) / 86400000 / 365.25 * TAU) * (home.lat < 0 ? -1 : 1);
+    var far = HARSH.indexOf(home.cc) >= 0 ? 1 : 0, warm = 28 - 0.46 * Math.max(0, lat - 10) - far * 1.5 + year * lat * (0.2 + far * 0.09) + (dry ? 5 : 0) - Math.cos((hour - 3) / 24 * TAU) * 3.5;
+    var sky = function (at) {                                             // a new sky every six hours, one running into the next
+      var q = at / 21600000, n = Math.floor(q), f = q - n; f = f * f * (3 - 2 * f);
+      return Sim.rnd2(home.idx + 5077, n) * (1 - f) + Sim.rnd2(home.idx + 5077, n + 1) * f;
+    };
+    var v = sky(t), fall = smooth(0.66 + dry, 0.90 + dry * 0.5, v), cold = 1 - smooth(-0.5, 1.5, warm), lie = 0, i;
+    for (i = 0; i < 5; i++) lie += smooth(0.66 + dry, 0.90, sky(t - i * 9000000)) / 5;
+    var mist = warm < 15 && !dry ? (1 - smooth(1.5, 3.5, Math.abs(hour - 6.5))) * smooth(0.28, 0.36, v) * (1 - smooth(0.50, 0.58, v)) : 0;
+    var w = { cloud: smooth(0.36, 0.68, v) * (dry ? 0.45 : 1), rain: fall * (1 - cold), snow: fall * cold, lie: Math.min(1, lie * 2.6) * (1 - smooth(0, 2.5, warm)), mist: mist, temp: Math.round(warm) };
+    w.wet = Math.max(w.rain > 0.02 ? Math.min(1, w.rain * 2) : 0, smooth(0.66 + dry, 0.90, sky(t - 3600000)) * (1 - cold) * 0.7);
+    w.name = w.snow > 0.05 ? (w.snow > 0.5 ? 'Snow' : 'Light snow') : w.rain > 0.05 ? (w.rain > 0.5 ? 'Rain' : 'Light rain') : mist > 0.3 ? 'Mist' : w.cloud > 0.75 ? 'Overcast' : w.cloud > 0.25 ? 'Some clouds' : 'Clear';
+    return w;
+  }
+  var CALM = { cloud: 0, rain: 0, snow: 0, lie: 0, mist: 0, wet: 0 };
+  /* drops and flakes, on the canvas that carries the labels */
+  function falling(w, night) {
+    var sec = Date.now() / 1000, i, x, y, a = W * H / 520000, n;
+    if (w.rain > 0.03) {
+      n = Math.min(420, Math.round(a * (90 + 260 * w.rain))); lx.beginPath();
+      for (i = 0; i < n; i++) {
+        var v = 620 + Sim.rnd2(i, 71) * 380, len = 9 + v * 0.011; y = (Sim.rnd2(i, 72) * H + sec * v) % (H + 40) - 20; x = ((Sim.rnd2(i, 73) * W - y * 0.16) % W + W) % W;
+        lx.moveTo(x, y); lx.lineTo(x - len * 0.16, y + len);
+      }
+      lx.lineWidth = 1; lx.strokeStyle = night > 0.5 ? 'rgba(190,212,235,.34)' : 'rgba(240,248,255,.55)'; lx.stroke();
+    }
+    if (w.snow > 0.03) {
+      n = Math.min(380, Math.round(a * (80 + 240 * w.snow))); lx.beginPath();
+      for (i = 0; i < n; i++) {
+        var f = 34 + Sim.rnd2(i, 74) * 46, r = 0.9 + Sim.rnd2(i, 75) * 1.5; y = (Sim.rnd2(i, 76) * H + sec * f) % (H + 20) - 10;
+        x = ((Sim.rnd2(i, 77) * W + Math.sin(sec * 0.7 + i) * 14 - sec * 9) % W + W) % W; lx.moveTo(x + r, y); lx.arc(x, y, r, 0, TAU);
+      }
+      lx.fillStyle = night > 0.5 ? 'rgba(225,235,248,.7)' : 'rgba(255,255,255,.95)'; lx.fill();
+    }
   }
 
   /* ---------------- the site ---------------- */
@@ -687,17 +908,14 @@ var Field = (function () {
     p.stands.forEach(function (s) {
       if (s.row !== 'a') return;                                  // jet bridge, baggage tugs
       if (g < 2) {                                                // level 1 still walks to the aircraft
-        m.hexa([[s.x + 3.4, 2, 0.3], [s.x + 4.8, 2, 0.3], [s.x + 4.8, 5.6, 0.3], [s.x + 3.4, 5.6, 0.3]],
-               [[s.x + 3.4, 2, 2.3], [s.x + 4.8, 2, 2.3], [s.x + 4.8, 5.6, 0.5], [s.x + 3.4, 5.6, 0.5]], C.steel, C.wall);
-        for (var z = 0; z < 4; z++) m.flat(s.x + 3.5, 6.4 + z * 1.1, s.x + 4.7, 6.9 + z * 1.1, 0.1, C.paint);
+        for (var z = 0; z < 4; z++) m.flat(s.x - 4.2, 6.4 + z * 1.1, s.x - 2.6, 6.9 + z * 1.1, 0.1, C.paint);
         return;
       }
       m.box(s.x + 4.6, 4.2, 2.1, s.x + 6, base, 3.6, C.wall2, C.roof);
       m.box(s.x + 1.5, 3.4, 2.1, s.x + 6, 4.8, 3.6, C.wall2, C.roof);
       m.box(s.x + 4.58, 5, 2.6, s.x + 6.02, base - 0.6, 3.2, C.glass, C.glass, 0.7);
       m.cyl(s.x + 5.3, 5, 0, 2.1, 0.28, 8, C.steel);
-      m.box(s.x - 6.4, 6.6, 0, s.x - 4.4, 7.7, 1, C.yellow, C.dark);
-      m.box(s.x - 6.4, 8.2, 0, s.x - 4.8, 9.3, 0.8, C.steel, C.brand);
+      m.box(s.x - 7.9, 9.3, 0, s.x - 6.1, 10.3, 0.9, C.steel, C.brand);                    // spare trolleys against the wall
     });
     for (i = -p.half + 10; i < p.half; i += 30) { lamps.push([i, -1, 11, 30]); pole(m, i + 8.5, 9.4, 11.4, 3); }
     if (p.nB) for (i = -bh + 12; i < bh; i += 40) lamps.push([i, -31, 11, 32]);
@@ -985,8 +1203,29 @@ var Field = (function () {
     return g;
   }
 
+  /* Other airlines calling at stands you do not use. The runway has one
+     movement every half minute: a visitor lands, or the one that has been
+     here longest leaves. It waits when one of yours has just started. */
+  var SLOT = 30;
+  function visitors(p, own, used) {
+    var out = [], free = p.stands.slice(used), V = Math.min(6, Math.ceil(free.length / 2)), now = Date.now() / 1000, n = Math.floor(now / SLOT), stay = Math.max(1, 2 * V - 3);
+    var start = function (slot) { var t0 = slot * SLOT, o = 0; own.forEach(function (s) { if (s <= t0 && s > t0 - 13) o = Math.max(o, s + 13 - t0); }); return t0 + o; };
+    for (var j = 0; j < V; j++) {
+      var a = n - (((n - 2 * j) % (2 * V)) + 2 * V) % (2 * V), seed = a * 7 + j, st = free[Math.floor(j * free.length / V)], land = start(a), off = start(a + stay), m;
+      var small = st.row === 'b' ? 12.2 : site.gates < 3 ? 11.9 : 17, can = AIRCRAFT.filter(function (t) { return SHAPE[t.id].span <= small; }), type = can[Math.floor(Sim.rnd2(seed, 31) * can.length)].id;
+      var y = (st.row === 'a' ? 6 : -23) - SHAPE[type].len / 2;
+      if (now < land) continue;
+      if (now < land + IN) m = arrive(p, st, y, now - land);
+      else if (now < off) { m = { x: st.x, y: y, z: 0, yaw: Math.PI / 2, pitch: 0, size: 1, serve: (now - land - IN) / Math.max(8, off - land - IN - 1) }; if (m.serve >= 1) m.serve = null; }
+      else { m = depart(p, st, y, now - off); if (now - off >= m.end) continue; }
+      m.type = type; m.tail = VISIT[Math.floor(Sim.rnd2(seed, 32) * VISIT.length)]; m.row = st.row; m.seed = seed % 9973; out.push(m);
+    }
+    return out;
+  }
+  var VISIT = [0x4c7fa8, 0xb9573f, 0x8a6fa8, 0xd09a3a, 0x4b5a60, 0x2f7f7a];
+
   function traffic(t) {
-    var p = site.plan, out = [], busy = false, turn = Sim.effect(S, 'turnaround');
+    var p = site.plan, out = [], busy = false, own = [], real = Date.now() / 1000, turn = Sim.effect(S, 'turnaround');
     var sec = function (ms) { return ms / Sim.TIME_SCALE / 1000; };
     /* biggest aircraft get the terminal gates; a stand stays yours while you fly */
     var order = S.fleet.slice().sort(function (a, b) {
@@ -997,21 +1236,27 @@ var Field = (function () {
       var y = (st.row === 'a' ? 6 : -23) - SHAPE[a.type].len / 2, f = Sim.onFlight(S, a.id), m;
       if ((f ? f.ferryFrom || f.from : a.at) !== S.home) return;       // it is somewhere else
       if (f) {
-        var s = sec(t - f.departAt);
+        var s = sec(t - f.departAt); own.push(real - s);
         m = depart(p, st, y, Math.max(0, s));
         if (s >= m.end) return;
         busy = true;
       } else {
         /* freeAt is landing plus turnaround, so the landing can be read off it */
         var since = sec(t - (a.freeAt - turn)), span = Math.min(IN, sec(turn));
-        if (a.freeAt > t && since >= 0 && since < span) { m = arrive(p, st, y, since / span * IN); busy = true; }
-        else m = { x: st.x, y: y, z: 0, yaw: Math.PI / 2, pitch: 0, size: 1 };
+        if (Sim.inCare(a)) { m = { x: st.x, y: y, z: 0, yaw: Math.PI / 2, pitch: 0, size: 1, care: (t - a.careAt) / (a.freeAt - a.careAt) }; since = 1e6; }
+        else if (a.freeAt > t && since >= 0 && since < span) { m = arrive(p, st, y, since / span * IN); busy = true; }
+        else {
+          m = { x: st.x, y: y, z: 0, yaw: Math.PI / 2, pitch: 0, size: 1 };
+          if (a.freeAt > t && since >= span) m.serve = (since - span) / Math.max(1, sec(turn) - span);
+        }
+        own.push(real - since);
       }
-      m.type = a.type; m.tail = C.brand; m.reg = a.reg || a.id;
+      m.type = a.type; m.tail = C.brand; m.worn = shabby(a.cond); m.reg = a.reg || a.id; m.row = st.row; m.seed = +String(a.id).replace(/\D/g, '') || 1;
       out.push(m);
     });
     var now = Date.now() / 1000, n = Math.floor(now / 26), u = now - n * 26;
-    if (!busy && u < 8.2) out.push(pass(p, n, u));
+    if (p.stands.length > S.fleet.length) out = out.concat(visitors(p, own, S.fleet.length));
+    else if (!busy && u < 8.2) out.push(pass(p, n, u));
     return out;
   }
 
@@ -1022,25 +1267,32 @@ var Field = (function () {
   var FS = '#version 300 es\n' +
     'precision highp float; precision highp sampler2DShadow;\n' +
     'in vec3 N,K,P; in float E,Q; in vec4 T; out vec4 o;\n' +
-    'uniform vec3 sun,sunC,sky,gnd,eye; uniform float night,sel; uniform sampler2DShadow S; uniform vec4 lp[30]; uniform int ln;\n' +
+    'uniform vec3 sun,sunC,sky,gnd,eye; uniform float night,sel; uniform sampler2DShadow S; uniform vec4 lp[30]; uniform int ln; uniform vec4 wx; uniform vec4 cl; uniform vec3 fog;\n' +
     'float h2(vec2 v){ return fract(sin(dot(v,vec2(127.1,311.7)))*43758.5); }\n' +
     'float ns(vec2 v){ vec2 i=floor(v),f=fract(v); f*=f*(3.-2.*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y); }\n' +
     'void main(){\n' +
     ' vec3 n=normalize(N), s=T.xyz*.5+.5; float sh=0.;\n' +
     ' for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++) sh+=texture(S,vec3(s.xy+vec2(x,y)/1900.,s.z-.0006));\n' +
     ' sh/=9.; if(s.x<0.||s.x>1.||s.y<0.||s.y>1.) sh=1.;\n' +
+    /* cl: how broken the cloud is, and how far it has drifted. wx: wet, lying snow, mist, own light */
+    ' if(cl.x>.01){ float c=ns(P.xy*.017+cl.yz)*.65+ns(P.xy*.05+cl.yz*2.3)*.35; sh*=1.-cl.x*.75*smoothstep(.42,.60,c); }\n' +
     ' vec3 l=mix(gnd,sky,n.z*.5+.5)+sunC*max(dot(n,sun),0.)*sh;\n' +
     ' for(int i=0;i<ln;i++){ vec3 d=lp[i].xyz-P; float a=max(0.,1.-length(d)/lp[i].w);\n' +
     '  l+=vec3(1.,.74,.42)*a*a*(.35+.65*max(dot(n,normalize(d)),0.))*night*1.9; }\n' +
     ' vec3 k=K*l;\n' +
     /* worn ground, and walls that darken towards it */
-    ' if(n.z>.95&&P.z<.15&&P.z>-.1) k*=.86+.2*ns(P.xy*.22)+.08*ns(P.xy*1.7);\n' +
+    ' bool low=n.z>.95&&P.z<.15&&P.z>-.1;\n' +
+    ' if(low) k*=.86+.2*ns(P.xy*.22)+.08*ns(P.xy*1.7);\n' +
+    ' if(wx.x>0.&&n.z>.6&&P.z>-.1){ bool pav=low&&max(K.r,max(K.g,K.b))-min(K.r,min(K.g,K.b))<.06; float pud=pav?smoothstep(.60,.72,ns(P.xy*.21)*.7+ns(P.xy*.9)*.3):0.; k*=1.-wx.x*(pav?.34:.2); k=mix(k,sky*1.1,wx.x*pud*.3); }\n' +
+    /* snow lies on what is flat; the tarmac is kept clear, more or less */
+    ' if(wx.y>0.&&n.z>.45&&P.z>-.6&&E<1.1){ float tar=low&&max(K.r,max(K.g,K.b))<.12?.22:1.; float lay=wx.y*tar*smoothstep(1.02-wx.y,1.25-wx.y*.75,.35+.65*ns(P.xy*.6)); k=mix(k,vec3(1.16,1.20,1.27)*l,clamp(lay,0.,.94)); }\n' +
     ' if(abs(n.z)<.5&&P.z>-.1) k*=mix(.72,1.,smoothstep(0.,3.,P.z));\n' +
     /* glass shows the sky by day, and a different lamp behind every pane by night */
     ' float lamp=1.; if(E>0.&&E<1.1){ vec3 r=reflect(eye,n); k=mix(k,sky*1.9+sunC*pow(max(dot(r,sun),0.),40.)*2.,(1.-night)*(.18+.5*smoothstep(-.2,.9,r.z)));\n' +
     '  lamp=.72+.28*h2(floor(vec2(P.x+P.y,P.z*.9)*.45)); }\n' +
     ' if(E>1.5) k=mix(k,K*1.5,.25+.75*night); else if(E>0.) k=mix(k,vec3(1.,.63,.27)*1.25*lamp,min(E,1.)*night*.92);\n' +
     ' if(sel>.5&&abs(Q-sel)<.5) k=mix(k,vec3(1.,.93,.75),.10+.06*night);\n' +
+    ' if(wx.z>0.) k=mix(k,fog,wx.z*clamp(.46-P.z*.02,.06,.46)*(.45+.85*ns(P.xy*.024+cl.yz*3.)));\n' +
     ' k/=1.+max(max(k.r,k.g),k.b)*.16; o=vec4(pow(k,vec3(1./2.2)),1.);\n' +
     '}';
   var DV = '#version 300 es\nin vec3 p; in float q; uniform mat4 L,M; uniform vec2 up; void main(){ vec4 w=M*vec4(p,1.); if(abs(q-up.x)<.5) w.z*=up.y; gl_Position=L*w; }';
@@ -1115,7 +1367,8 @@ var Field = (function () {
 
   function draw(t) {
     if (!gl || !S || W < 20) return;
-    var now = wanted(), key = S.home + S.carrier + JSON.stringify(now);
+    wear();
+    var now = wanted(), key = S.home + S.carrier + S.color + JSON.stringify(now);
     if (key !== siteKey) {
       if (site) { gl.deleteBuffer(site.mesh.b); gl.deleteVertexArray(site.mesh.a); rise = calm ? null : changed(site.is, now); }
       site = buildSite(now.b, now.l, AIRPORT_BY_CODE[S.home], S.carrier); site.is = now;
@@ -1127,10 +1380,15 @@ var Field = (function () {
       ['x', 'y', 'k'].forEach(function (a) { cam[a] = glide2.a[a] + (glide2.b[a] - glide2.a[a]) * ge; });
       if (gp === 1) glide2 = null;
     }
-    var d = daylight(t), list = traffic(t), m = mid(), a = axes(), size = Math.hypot(site.plan.X, 104) + 4, live = moves();
-    list.forEach(function (q) { q.mesh = plane(q.type, q.tail); q.m = model(q); });
-    var all = function (u) {
+    var d = daylight(t), list = traffic(t), crew = [], m = mid(), a = axes(), size = Math.hypot(site.plan.X, 104) + 4, live = moves(list, crew), w = Prefs.p.weather ? weather(t) : CALM;
+    var dim = 1 - 0.82 * smooth(0.5, 1, w.cloud) * w.cloud, grey = function (c, to, k) { return c.map(function (v, i) { return v + (to[i] - v) * k; }); };
+    d.col = d.col.map(function (v) { return v * dim; });
+    d.sky = grey(d.sky, [0.50, 0.53, 0.56].map(function (v) { return v * (1 - d.night * 0.8); }), w.cloud * 0.7);
+    if (crew.length) live.push({ mesh: crowdMesh(crew), m: ID });
+    list.forEach(function (q) { q.mesh = plane(q.type, q.tail, q.worn); q.m = model(q); });
+    var all = function (u, own) {
       gl.uniformMatrix4fv(u, false, ID); gl.bindVertexArray(site.mesh.a); gl.drawArrays(gl.TRIANGLES, 0, site.mesh.n);
+      if (own) own();
       list.concat(live).forEach(function (q) { gl.uniformMatrix4fv(u, false, q.m); gl.bindVertexArray(q.mesh.a); gl.drawArrays(gl.TRIANGLES, 0, q.mesh.n); });
     };
 
@@ -1145,7 +1403,7 @@ var Field = (function () {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cv.width, cv.height);
     /* the canvas stays clear round the model; the sky is a plain gradient behind it */
     var tint = function (a, b) { return 'rgb(' + a.map(function (v, i) { return Math.round(v + (b[i] - v) * d.night); }).join() + ')'; };
-    var back = 'linear-gradient(' + tint([126, 178, 214], [13, 24, 44]) + ',' + tint([206, 230, 236], [34, 54, 86]) + ')';
+    var back = 'linear-gradient(' + tint(grey([126, 178, 214], [142, 156, 168], w.cloud), grey([13, 24, 44], [24, 29, 38], w.cloud)) + ',' + tint(grey([206, 230, 236], [196, 204, 209], w.cloud), grey([34, 54, 86], [40, 47, 60], w.cloud)) + ')';
     if (back !== sky0) cv.style.background = sky0 = back;
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     var V = ortho(a.r, a.u, a.f, [cam.x, cam.y, 0], W / 2 / cam.k, H / 2 / cam.k, 900), u = prog.u;
@@ -1156,13 +1414,18 @@ var Field = (function () {
     gl.uniform1f(u.night, d.night); gl.uniform1f(u.sel, PART[selected] || 0); gl.uniform3fv(u.eye, a.f); gl.uniform2fv(u.up, up);
     gl.uniform4fv(u.lp, new Float32Array([].concat.apply([], site.lamps))); gl.uniform1i(u.ln, site.lamps.length);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, shTex); gl.uniform1i(u.S, 0);
-    all(u.M); gl.bindVertexArray(null);
+    var drift = Date.now() / 1000 % 1e5 * 0.006;
+    gl.uniform4f(u.cl, 4 * w.cloud * (1 - w.cloud) * (1 - d.night), drift, drift * 0.4, 0); gl.uniform4f(u.wx, w.wet, w.lie, w.mist, 0);
+    gl.uniform3fv(u.fog, grey([0.62, 0.67, 0.71], [0.06, 0.075, 0.10], d.night));
+    all(u.M, w.lie ? function () { gl.uniform4f(u.wx, w.wet, 0, w.mist, 0); } : null); gl.bindVertexArray(null);
 
     /* labels, on a plain canvas laid over the top */
     lx.setTransform(dpr, 0, 0, dpr, 0, 0); lx.clearRect(0, 0, W, H); lx.textAlign = 'center';
-    if (cam.k > 3) list.forEach(function (q) {
-      if (!q.reg || q.size < 0.9) return;
-      var s = project(q.x, q.y, q.z + 5.5);
+    if (!calm && (w.rain || w.snow)) falling(w, d.night);
+    there = list.filter(function (q) { return q.reg && q.size > 0.9; });
+    if (cam.k > 3) there.forEach(function (q) {
+      if (selected === 'ac:' + q.reg) return;
+      var s = project(q.x, q.y, q.z + 5.5); if (s[0] < 130 && s[1] < 150) return;       // the clock and the weather stand there
       lx.font = '800 11px Figtree, sans-serif'; lx.lineWidth = 3; lx.strokeStyle = 'rgba(13,22,23,.75)';
       lx.strokeText(q.reg, s[0], s[1]); lx.fillStyle = '#fff'; lx.fillText(q.reg, s[0], s[1]);
     });
@@ -1172,6 +1435,8 @@ var Field = (function () {
       if (!l || id === selected || (l.b && due < Sim.lotFx(S, 'hotel'))) return;
       var b = site.parts[id]; tag(b, l.b ? '€' + Math.round(due / 1000) + 'K' : '+', l.b ? '#1f7a4d' : '#14283c');
     });
+    var one = there.filter(function (q) { return selected === 'ac:' + q.reg; })[0];
+    if (one) { if (chase && !glide2) { cam.x += (one.x - cam.x) * 0.08; cam.y += (one.y - cam.y) * 0.08; } tag([one.x, one.y, 0, one.x, one.y, 3.4], one.reg, '#14283c'); }
     if (site.parts[selected]) tag(site.parts[selected], idea ? idea.text : title(selected), idea ? '#1f7a4d' : '#14283c');
   }
   function title(id) {
@@ -1210,11 +1475,14 @@ var Field = (function () {
   /* One aircraft on its own, as a picture for the fleet list. Same model,
      same light as the one on the apron. */
   var shots = {};
-  function portrait(type) {
-    if (!gl || shots[type]) return shots[type];
+  function wear() { C.brand = parseInt(paintOf(S && S.color).hex.slice(1), 16); }
+  function portrait(type, cond) {
+    wear();
+    var worn = shabby(cond), key = type + C.brand + worn;
+    if (!gl || shots[key]) return shots[key];
     var s = SHAPE[type], w = 420, h = 300, half = Math.max(s.len, s.span) * 0.50, f, r, up, dir = [-0.35, -0.55, 0.76];
     cv.width = w; cv.height = h;
-    var q = { x: 0, y: 0, z: 0, yaw: -2.25, pitch: 0, size: 1 }, mesh = plane(type, C.brand), keep = [cam.yaw, cam.pitch];
+    var q = { x: 0, y: 0, z: 0, yaw: -2.25, pitch: 0, size: 1 }, mesh = plane(type, C.brand, worn), keep = [cam.yaw, cam.pitch];
     cam.yaw = 0; cam.pitch = 0.5; var a = axes(); cam.yaw = keep[0]; cam.pitch = keep[1];
     f = dir.map(function (v) { return -v; }); var l = Math.hypot(f[0], f[1]); r = [f[1] / l, -f[0] / l, 0];
     up = [r[1] * f[2], -r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
@@ -1225,12 +1493,13 @@ var Field = (function () {
     var u = prog.u; gl.useProgram(prog.p);
     gl.uniformMatrix4fv(u.V, false, V); gl.uniformMatrix4fv(u.L, false, L); gl.uniformMatrix4fv(u.M, false, model(q));
     gl.uniform3fv(u.sun, dir); gl.uniform3fv(u.sunC, [1.25, 1.2, 1.1]); gl.uniform3fv(u.sky, [0.5, 0.56, 0.62]); gl.uniform3fv(u.gnd, [0.36, 0.37, 0.38]);
+    gl.uniform4f(u.wx, 0, 0, 0, 0); gl.uniform4f(u.cl, 0, 0, 0, 0);
     gl.uniform1f(u.night, 0); gl.uniform1f(u.sel, 0); gl.uniform1i(u.ln, 0); gl.uniform3fv(u.eye, a.f); gl.uniform2fv(u.up, [-9, 1]);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, shTex); gl.uniform1i(u.S, 0);
     gl.drawArrays(gl.TRIANGLES, 0, mesh.n); gl.bindVertexArray(null);
-    shots[type] = cv.toDataURL();
+    shots[key] = cv.toDataURL();
     cv.width = W * dpr; cv.height = H * dpr;
-    return shots[type];
+    return shots[key];
   }
 
   /* ---------------- camera ---------------- */
@@ -1245,8 +1514,9 @@ var Field = (function () {
   /* Travel to a building, the row of lots, or back out to everything. */
   function goTo(id) {
     if (!site) return;
-    var r = room(), to, b = site.parts[id];
-    if (id === 'lots') to = { x: 0, y: LOT_Y - 8, k: Math.max(1.5, r[0] / (site.plan.pitch * 6)) };
+    var r = room(), to, b = site.parts[id], ac = there.filter(function (q) { return id === 'ac:' + q.reg; })[0];
+    if (ac) to = { x: ac.x, y: ac.y, k: Math.max(cam.k, Math.min(15, Math.min(r[0], r[1]) / 34)) };
+    else if (id === 'lots') to = { x: 0, y: LOT_Y - 8, k: Math.max(1.5, r[0] / (site.plan.pitch * 6)) };
     else if (!b) to = whole(true);
     else {
       var w = b[3] - b[0], d = b[4] - b[1], z = b[5] / 2 / Math.tan(cam.pitch);        // look at its middle, not its feet
@@ -1260,12 +1530,18 @@ var Field = (function () {
     cam.x = Math.max(-X, Math.min(X, cam.x)); cam.y = Math.max(Y0, Math.min(Y1, cam.y)); cam.k = Math.max(1.2, Math.min(26, cam.k));
   }
   function pan(dx, dy) {
-    glide2 = null;
+    glide2 = null; chase = false;
     var c = Math.cos(cam.yaw), s = Math.sin(cam.yaw), u = -dx / cam.k, v = dy / cam.k / Math.sin(cam.pitch);
     cam.x += u * c + v * s; cam.y += -u * s + v * c; clampCam();
   }
   /* a ray straight down the view, against each building's box */
   function hit(mx, my) {
+    var near = null, nd = 1;                                               // an aircraft goes before the building behind it
+    there.forEach(function (q) {
+      var s = project(q.x, q.y, q.z + 1), d = Math.hypot(s[0] - mx, (s[1] - my) * 1.3) / Math.max(14, SHAPE[q.type].len * 0.42 * cam.k);
+      if (d < nd) { nd = d; near = 'ac:' + q.reg; }
+    });
+    if (near) return near;
     var a = axes(), m = mid(), u = (mx - m[0]) / cam.k, v = (m[1] - my) / cam.k, best = null, bt = 1e9;
     var o = [cam.x, cam.y, 0].map(function (c, i) { return c + a.r[i] * u + a.u[i] * v - a.f[i] * 500; });
     Object.keys(site.parts).forEach(function (k) {
@@ -1314,7 +1590,7 @@ var Field = (function () {
      browser takes the context away (sleep, driver reset, too many tabs). */
   function setup() {
     prog = link(VS, FS); shProg = link(DV, DF); gl.enable(gl.DEPTH_TEST);
-    planeMesh = {}; site = null; siteKey = '';
+    planeMesh = {}; site = null; siteKey = ''; crowd = null;
     shTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, shTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, SH, SH, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
     [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
@@ -1347,7 +1623,13 @@ var Field = (function () {
     },
     draw: draw, portrait: portrait,
     use: function (save) { S = save; },
-    select: function (id, go) { selected = id; idea = null; if (go) goTo(id); },
+    /* what is going on round one of your aircraft at home, if anything */
+    doing: function (id) {
+      var q = there.filter(function (x) { return x.reg === id; })[0];
+      return q && q.serve != null ? { text: stepOf(q.serve, SHAPE[q.type].freight), part: q.serve } : null;
+    },
+    weather: function (t) { return weather(t); },
+    select: function (id, go) { selected = id; idea = null; chase = !!go && /^ac:/.test(id); if (go) goTo(id); },
     overview: function () { goTo(''); },
     /* show a level, or a building on a lot, that is not there yet */
     preview: function (p) { idea = p; },

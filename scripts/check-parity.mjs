@@ -14,7 +14,7 @@ if (!PSQL) { console.error('usage: check-parity.mjs "<psql command>"'); process.
 const sandbox = {};
 new Function('g', readFileSync(join(here, '..', 'src', 'data.js'), 'utf8') +
   '\n g.AIRPORTS=AIRPORTS; g.AIRPORT_BY_CODE=AIRPORT_BY_CODE; g.AIRCRAFT=AIRCRAFT; g.START_CASH=START_CASH;' +
-  'g.AC_BY_ID=AC_BY_ID; g.BUILDINGS=BUILDINGS; g.BLD_BY_ID=BLD_BY_ID; g.LAND_PRICES=LAND_PRICES; g.LOT_BUILDINGS=LOT_BUILDINGS; g.LOT_BY_ID=LOT_BY_ID; g.HOTEL_HOURS=HOTEL_HOURS; g.CONTRACT_TIERS=CONTRACT_TIERS; g.CLIENTS=CLIENTS; g.NPCS=NPCS; g.NPC_MIN=NPC_MIN; g.CONTRACT_GATE=CONTRACT_GATE; g.CONTRACT_MAX=CONTRACT_MAX;' +
+  'g.AC_BY_ID=AC_BY_ID; g.BUILDINGS=BUILDINGS; g.BLD_BY_ID=BLD_BY_ID; g.LAND_PRICES=LAND_PRICES; g.LOT_BUILDINGS=LOT_BUILDINGS; g.LOT_BY_ID=LOT_BY_ID; g.HOTEL_HOURS=HOTEL_HOURS; g.CONTRACT_TIERS=CONTRACT_TIERS; g.CLIENTS=CLIENTS; g.NPCS=NPCS; g.NPC_MIN=NPC_MIN; g.CARE=CARE; g.BANDS=BANDS; g.USED_GATE=USED_GATE; g.CONTRACT_GATE=CONTRACT_GATE; g.CONTRACT_MAX=CONTRACT_MAX;' +
   'g.CARRIER_A=CARRIER_A; g.CARRIER_B=CARRIER_B; g.CARRIER_C=CARRIER_C;')(sandbox);
 Object.assign(globalThis, sandbox);
 globalThis.localStorage = { getItem: () => null, setItem(){}, removeItem(){} };
@@ -94,6 +94,19 @@ for (const n of [NPCS.length, 37, NPC_MIN]) {
   j.forEach((x, i) => { if (x !== p[i]) check('taken', x, p[i]); });
 }
 Sim.setNpcs(NPCS.length);
+// 8. condition: the prices, what a service costs and takes, wear, and what is for sale
+check('care prices', AIRCRAFT.map((t) => CARE[t.id]).join(' '), sql(`select concat_ws(' ', ${AIRCRAFT.map((t) => `aerovia.care_price('${t.id}')`).join()})`));
+check('second-hand limits', [USED_GATE, Sim.USED_WINDOW].join(' '), sql("select concat_ws(' ', aerovia.used_gate(), aerovia.used_window_ms())"));
+for (const c of [100, 70, 69.99, 40, 39.99, 15, 14.99, 0]) check(`extra fuel at ${c}%`, Sim.band({ cond: c }).fuel, sql(`select aerovia.worn_fuel(${c})::float8`));
+for (const [type, cond, at, lvl] of [['do228', 61.37, 'AMS', 1], ['at72', 33.5, 'AMS', 3], ['a333', 12.08, 'AMS', 5], ['e190', 55.25, 'LHR', 2], ['do228', 48.9, 'INN', 4]]) {
+  const q = Sim.careQuote({ home: 'AMS', buildings: { hangar: lvl } }, { type, cond }, at);
+  check(`service ${type} ${cond}% at ${at}, hangar ${lvl}`, [q.cost * 100, Math.round(q.dur / Sim.TIME_SCALE)].join(' '),
+    sql(`select concat_ws(' ', cost, round(extract(epoch from dur) * 1000)) from aerovia.care_quote('${type}', ${cond}, '${at}', 'AMS', ${lvl})`));
+}
+const uw = Sim.usedWin(), pgu = sql(`select string_agg(concat_ws(' ', u.used_id, u.type_id, u.hours, u.cond, u.price), ',' order by i) from generate_series(0, ${AIRPORTS.length * 3 - 1}) i, lateral aerovia.used(${uw}, i) u`).split(',');
+check('second-hand aircraft', AIRPORTS.length * 3, pgu.length);
+pgu.forEach((p, i) => { const u = Sim.buildUsed(uw, i), j = [u.id, u.type, u.hours, u.cond, u.price].join(' '); if (j !== p) check('second-hand', j, p); });
+for (const [t, h, c] of [['do228', 0, 100], ['a20n', 1234.56, 47.31], ['b75f', 2600, 8.2]]) check(`value of ${t}`, Sim.valueOf(t, h, c), sql(`select aerovia.value_of('${t}', ${h}, ${c})`));
 // turnaround is a GAME-minute ladder; the server must return it as REAL time
 for (const [lvl, gameMin] of [[1, 45], [2, 35], [3, 28], [4, 22], [5, 18]]) {
   check(`turnaround(${lvl}) real seconds`,

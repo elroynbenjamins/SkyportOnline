@@ -32,6 +32,7 @@
         <label><input type="checkbox" data-layer="lights">City lights</label>
         <label><input type="checkbox" data-layer="routes">Routes</label>
         <label><input type="checkbox" data-layer="labels">City names</label>
+        <label><input type="checkbox" data-layer="visited">Places you have flown</label>
       </div>
     </details>
   </div>
@@ -71,7 +72,7 @@
 <section class="panel float" id="panel-fleet" aria-label="Fleet" hidden>
   <header>
     <div class="title"><h1>Fleet</h1><span id="fleetSum"></span></div>
-    <div class="seg"><button id="fleetMine">Your aircraft</button><button id="fleetShop">Buy an aircraft</button></div>
+    <div class="seg"><button id="fleetMine">Your aircraft</button><button id="fleetShop">New</button><button id="fleetUsed">Second-hand</button></div>
   </header>
   <div class="scroll" id="fleetList"></div>
 </section>
@@ -79,7 +80,7 @@
 <!-- ============ ACCOUNTS ============ -->
 <section class="panel page float" id="panel-accounts" aria-label="Accounts" hidden>
   <header>
-    <div class="title"><h1>Accounts</h1><div class="seg"><button data-acc="stats">Statistics</button><button data-acc="log">Logbook</button><button data-acc="rank">Ranking</button></div></div>
+    <div class="title"><h1>Accounts</h1><div class="seg"><button data-acc="stats">Statistics</button><button data-acc="stamps">Stamp book</button><button data-acc="log">Logbook</button><button data-acc="rank">Ranking</button></div></div>
     <div class="seg" id="accRange" role="group" aria-label="Period"></div>
   </header>
   <div class="scroll" id="accBody"></div>
@@ -101,13 +102,15 @@
 <section class="view" id="view-airport" aria-label="Home airport" hidden>
   <canvas id="field"></canvas><canvas id="fieldLab"></canvas>
   <p id="noField" hidden>Your browser can’t show the 3D airport. You can still upgrade your buildings here.</p>
-  <div class="local"><b id="localTime"></b><span id="localCity"></span></div>
+  <div class="local"><b id="localTime"></b><span id="localCity"></span><span id="localSky"></span></div>
   <div class="dock"><div class="float" id="bldList" role="group" aria-label="Buildings"></div></div>
   <div class="detail float" id="bldDetail"></div>
 </section>
 
 <div class="sel float" id="selBox" hidden></div>
 <div class="trips" id="trips"></div>
+<aside class="guide float" id="guide" aria-label="First steps" aria-live="polite" hidden></aside>
+<aside class="guide levelup float" id="levelup" role="status" hidden></aside>
 </main>
 
 <header class="top-bar">
@@ -166,6 +169,7 @@
      real account that can be claimed later without losing progress.
      =================================================================== -->
 <div class="authwrap" id="authWrap" hidden>
+  <div class="authmap" id="authMap" aria-hidden="true"><canvas></canvas></div>
   <div class="authcard">
 
     <div class="authbrand">
@@ -237,6 +241,8 @@
     <p>Your airport is built here, and your first aircraft starts looking for jobs from this city.</p>
     <label class="fld"><span>Airline name</span>
       <input id="startName" maxlength="40" placeholder="Westermaat Air"></label>
+    <div class="fld"><span id="startPaintL">Your colour</span>
+      <div class="paints" id="startPaint" role="radiogroup" aria-labelledby="startPaintL"></div></div>
     <label class="fld"><span>Find a city</span>
       <input id="startFind" type="search" placeholder="City, country or code"></label>
     <div class="startlist" id="startList"></div>
@@ -257,9 +263,14 @@
 <script src="src/start.js"></script>
 <script src="src/net.js"></script>
 <script src="src/auth.js"></script>
+<script src="src/pace.js"></script>
+<script src="src/stamps.js"></script>
+<script src="src/levels.js"></script>
+<script src="src/care.js"></script>
 <script src="src/accounts.js"></script>
 <script src="src/contracts.js"></script>
 <script src="src/settings.js"></script>
+<script src="src/guide.js"></script>
 <script src="src/ui.js"></script>
 <script>UI.boot();</script>
 </body>

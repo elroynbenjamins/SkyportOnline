@@ -35,11 +35,13 @@ var Store = (function () {
      { carrier, home, cash, xp, buildings{}, fleet[], flights[], log[] }
      cash is in whole euros on the client; the server stores cents.      */
 
+  function told(err) { return err ? Promise.reject(new Error(err)) : Promise.resolve(); }
+
   /* =================== LOCAL =================== */
   var Local = {
     mode: 'local',
     init: function () { S = Sim.load(); return Promise.resolve(S); },
-    found: function (name, home) { Sim.save(Sim.freshSave(name, home)); return Promise.resolve(); },
+    found: function (name, home, color) { Sim.save(Sim.freshSave(name, home, color)); return Promise.resolve(); },
     settle: function () {
       var ev = Sim.resolve(S); Sim.save(S); return Promise.resolve(ev);
     },
@@ -62,6 +64,10 @@ var Store = (function () {
       var err = Sim.upgrade(S, bid);
       return err ? Promise.reject(new Error(err)) : Promise.resolve();
     },
+    service: function (acId) { return told(Sim.service(S, acId)); },
+    flyHome: function (acId) { return told(Sim.flyHome(S, acId)); },
+    sell: function (acId) { return told(Sim.sell(S, acId)); },
+    buyUsed: function (id) { return told(Sim.buyUsed(S, id)); },
     lot: function (n, act, kind) {
       var err = Sim.lotAct(S, n, act, kind);
       return err ? Promise.reject(new Error(err)) : Promise.resolve();
@@ -75,8 +81,10 @@ var Store = (function () {
       return Promise.resolve({ rows: S.book, log: S.log, since: first, ages: ages });
     },
     rename: function (name) { S.carrier = name; Sim.save(S); return Promise.resolve(); },
+    paint: function (color) { S.color = paintOf(color).id; Sim.save(S); return Promise.resolve(); },
+    places: function () { return Promise.resolve(S.seen); },
     ranking: function () {
-      return Promise.resolve(byXp([{ id: 'me', name: S.carrier, home: S.home, xp: S.xp, level: Sim.levelOf(S.xp), fleet_size: S.fleet.length, flights_flown: Sim.flown(S) }]));
+      return Promise.resolve(byXp([{ id: 'me', name: S.carrier, home: S.home, color: S.color, xp: S.xp, level: Sim.levelOf(S.xp), fleet_size: S.fleet.length, flights_flown: Sim.flown(S) }]));
     },
     traffic: function () { return []; },        // no other players offline
     state: function () { return S; }
@@ -110,6 +118,7 @@ var Store = (function () {
       airlineId: a.id,
       carrier: a.name,
       home: a.home,
+      color: a.color === undefined ? '' : paintOf(a.color).id,       // '' on a server without 0013
       cash: a.cash / 100,                       // cents -> euros
       xp: a.xp,
       buildings: j.buildings,
@@ -124,9 +133,12 @@ var Store = (function () {
       }),
       reps: j.reps || {}, signed: j.signed || [], kept: j.kept || 0, broken: j.broken || 0,
       fleet: (j.fleet || []).map(function (f) {
-        return { id: f.reg, uuid: f.id, type: f.type_id,
-                 at: f.at_code, freeAt: toGame(f.free_at) };
+        var a = { id: f.reg, uuid: f.id, type: f.type_id,
+                  at: f.at_code, freeAt: toGame(f.free_at) };
+        if (f.cond != null) { a.cond = +f.cond; a.hours = +f.hours; if (f.care_at) a.careAt = toGame(f.care_at); }   // not on a server without 0014
+        return a;
       }),
+      used: j.used || [],
       flights: (j.flights || []).map(function (f) {
         return { id: f.id, acId: regOf(j, f.aircraft_id), acUuid: f.aircraft_id,
                  from: f.from_code, to: f.to_code, dist: f.dist_km,
@@ -240,8 +252,10 @@ var Store = (function () {
         });
       },
       state: function () { return rpc('aerovia_state'); },
-      found: function (name, home) {
-        return rpc('aerovia_found_airline', { p_name: name, p_home: home || cfg.home || 'AMS' });
+      found: function (name, home, color) {
+        return rpc('aerovia_found_airline', { p_name: name, p_home: home || cfg.home || 'AMS' }).then(function (r) {
+          return rpc('aerovia_paint', { p_color: paintOf(color).id }).catch(function () {}).then(function () { return r; });
+        });
       }
     },
 
@@ -315,6 +329,10 @@ var Store = (function () {
     upgrade: function (bid) {
       return rpc('aerovia_upgrade_building', { p_building: bid }).then(Remote.refresh);
     },
+    service: function (acId) { return rpc('aerovia_service', { p_aircraft: Sim.findAc(S, acId).uuid }).then(Remote.refresh); },
+    flyHome: function (acId) { return rpc('aerovia_fly_home', { p_aircraft: Sim.findAc(S, acId).uuid }).then(Remote.refresh); },
+    sell: function (acId) { return rpc('aerovia_sell', { p_aircraft: Sim.findAc(S, acId).uuid }).then(function () { boardCache.at = 0; return Remote.refresh(); }); },
+    buyUsed: function (id) { return rpc('aerovia_buy_used', { p_id: id }).then(Remote.refresh); },
     lot: function (n, act, kind) {
       return rpc('aerovia_lot', { p_lot: n + 1, p_act: act, p_building: kind || null }).then(Remote.refresh);
     },
@@ -344,6 +362,19 @@ var Store = (function () {
       });
     },
     rename: function (name) { return rpc('aerovia_rename', { p_name: name }).then(Remote.refresh); },
+    paint: function (color) { return rpc('aerovia_paint', { p_color: paintOf(color).id }).then(Remote.refresh); },
+    /* Every airport landed at. A server without 0013 can only tell from the
+       last page of the logbook. */
+    places: function () {
+      var out = {}, add = function (code, n, at) { var x = out[code]; out[code] = x ? { n: x.n + n, at: Math.min(x.at, at) } : { n: n, at: at }; };
+      return rpc('aerovia_places').then(function (rows) {
+        rows.forEach(function (r) { add(r.code, r.n, Date.parse(r.first)); }); return out;
+      }).catch(function () {
+        return Remote.accounts(Date.now() - 3600000, 300000).then(function (d) {
+          d.log.forEach(function (e) { if (e.kind === 'flight' && AIRPORT_BY_CODE[e.to]) add(e.to, 1, e.at); }); return out;
+        });
+      });
+    },
     refresh: function () {
       return rpc('aerovia_state').then(function (j) {
         Object.assign(S, shapeFromServer(j)); return S;
@@ -359,7 +390,7 @@ var Store = (function () {
             trafficCache.rows = (r.data || []).filter(function (f) { return !f.is_mine; })
               .map(function (f) {
                 var rn = Date.now(), gn = Sim.now(), sc = Sim.TIME_SCALE;
-                return { carrier: f.carrier, from: f.from_code, to: f.to_code, dist: f.dist_km,
+                return { carrier: f.carrier, color: f.color, from: f.from_code, to: f.to_code, dist: f.dist_km,
                          ferry: f.ferry_km || 0, ferryFrom: f.ferry_from, type: AC_BY_ID[f.type_id],
                          departAt: gn + (Date.parse(f.depart_at) - rn) * sc,
                          arriveAt: gn + (Date.parse(f.arrive_at) - rn) * sc };

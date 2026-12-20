@@ -9,8 +9,8 @@ var Prefs = (function () {
   var p = {
     radius: 300, sort: 'rate', flip: false, wide: false,                                  // the job list
     theme: 'system', units: 'km', open: 'jobs', saver: false,
-    sky: 'real', lights: true, routes: true, labels: true, others: 'all',
-    msgFly: true, confirm: false, notify: false,
+    sky: 'real', weather: true, lights: true, routes: true, labels: true, visited: false, others: 'all',
+    guide: true, msgFly: true, confirm: false, notify: false,
     sound: false, volume: 0.5, sndLand: true, sndFly: true, sndBuy: true
   };
   var ALLOWED = { theme: ['system', 'light', 'dark'], units: ['km', 'mi'], sky: ['real', 'day', 'night'],

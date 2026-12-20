@@ -163,7 +163,8 @@ var Sim = (function () {
     var each = 150 + rnd(r * 613 + 17) * 250;                          // XP a flight
     var daily = 40 * Math.pow(100, rnd(r * 769 + 5)) / each;           // from 40 to 4,000 XP a day
     var flown = Math.floor(daily * 30 * Math.log(1 + days / 30)) + 1, xp = Math.round(flown * each), level = levelOf(xp);
-    return { id: 'npc:' + r, npc: true, name: NPCS[r][0], home: NPCS[r][1], xp: xp, level: level, fleet_size: npcSize(level), flights_flown: flown };
+    return { id: 'npc:' + r, npc: true, name: NPCS[r][0], home: NPCS[r][1], xp: xp, level: level, fleet_size: npcSize(level), flights_flown: flown,
+             color: PAINTS[(r * 5 + 2) % PAINTS.length].id };
   }
   function npcList() { var out = []; for (var r = 0; r < npcs; r++) out.push(npc(r)); return out; }
   function setNpcs(n) { npcs = Math.max(0, Math.min(NPCS.length, Math.floor(n) || 0)); }
@@ -388,7 +389,7 @@ var Sim = (function () {
      pick-up, if it is not there already, then the job itself. */
   function quote(s, o, a) {
     var ty = AC_BY_ID[a.type], at = whereIs(s, a), ferry = Math.round(gcDistance(at, o.A));
-    var pay = flightPay(s, o, ty), cost = flightCost(s, ty, o.dist + ferry);
+    var pay = flightPay(s, o, ty), cost = flightCost(s, ty, o.dist + ferry, a);
     return { ac: a, ty: ty, at: at, ferry: ferry, pay: pay, cost: cost, net: pay - cost,
              dur: (ferry + o.dist) / ty.speed * 3600000 * (1 - lotFx(s, 'weather')) + 22 * 60000 + (ferry ? FERRY_TURN : 0) };
   }
@@ -396,6 +397,7 @@ var Sim = (function () {
   function unfit(s, o, a, radius) {
     var ty = AC_BY_ID[a.type];
     if (nextUp(s, a.id)) return 'booked';
+    if (band(a) && band(a).id === 'grounded') return 'grounded';
     if (gcDistance(whereIs(s, a), o.A) > Math.min(radius, MAX_FERRY)) return 'far';
     if (ty.range < o.dist) return 'range';
     if (o.cargo && (s.buildings.cargo || 1) < 2) return 'shed';      // the server refuses these too
@@ -409,17 +411,17 @@ var Sim = (function () {
 
   var KEY = 'aerovia.save.v1';
 
-  function freshSave(name, home) {
+  function freshSave(name, home, color) {
     var t = now();
     return {
-      v: 1, clock: TIME_SCALE, carrier: name || 'Westermaat', home: home || 'AMS',
+      v: 1, clock: TIME_SCALE, carrier: name || 'Westermaat', home: home || 'AMS', color: paintOf(color).id, seen: {},
       cash: START_CASH, xp: 0,
       buildings: { office:1, gates:1, hangar:1, fuel:1, cargo:1 },
       lots: [], contracts: [], reps: {}, signed: [],
-      fleet: [ { id:'WE101', type:'do228', freeAt: t, at: home || 'AMS', since: Date.now() } ],
+      fleet: [ { id:'WE101', type:'do228', freeAt: t, at: home || 'AMS', since: Date.now(), cond: 100, hours: 0 } ],
       flights: [], claims: {}, log: [],
       book: [ { at: Date.now(), kind: 'grant', n: 1, amount: START_CASH } ], bookSince: Date.now(),
-      seenAt: t, nextReg: 102
+      seenAt: t, nextReg: 102, used: []
     };
   }
   function hasSave() {
@@ -434,6 +436,12 @@ var Sim = (function () {
       if (!s.book) { s.book = []; s.log = []; s.bookSince = Date.now(); }     // older save: start the books now
       if (!s.lots) s.lots = [];                                              // from before there was land for sale
       if (!s.contracts) { s.contracts = []; s.reps = {}; s.signed = []; }
+      if (!s.color) s.color = PAINTS[0].id;
+      if (!s.used) s.used = [];
+      s.fleet.forEach(function (a) { if (a.cond == null) { a.cond = 100; a.hours = 0; } });      // from before aircraft wore
+      if (!s.seen) {                                                         // the stamps it can still prove
+        s.seen = {}; s.book.concat(s.log).forEach(function (e) { if (e.to && !s.seen[e.to]) stamp(s, e); });
+      }
       return newClock(s);
     } catch (e) { return freshSave(); }
   }
@@ -459,9 +467,15 @@ var Sim = (function () {
   var BOOK_MAX = 1500, DAY = 86400000;
   function toReal(g) { return Date.now() - (now() - g) / TIME_SCALE; }
   function record(s, e) {
-    if (e.kind === 'flight') s.flown = flown(s) + e.n;
+    if (e.kind === 'flight') { s.flown = flown(s) + e.n; stamp(s, e); }
     s.book.push(e);
     s.log.unshift(e); s.log.length = Math.min(s.log.length, 60);
+  }
+  /* Every airport landed at: how often, and when first. */
+  function stamp(s, e) {
+    if (!e.to) return;
+    var x = s.seen[e.to] = s.seen[e.to] || { n: 0, at: e.at };
+    x.n += e.n; x.at = Math.min(x.at, e.at);
   }
   /* Flights ever landed; saves from before this was counted start from the book. */
   function flown(s) {
@@ -503,6 +517,8 @@ var Sim = (function () {
     var L = s.buildings;
     if (which === 'stands')     return [2,4,7,12,20,32][L.gates - 1];
     if (which === 'turnaround') return [45,35,28,22,18][L.hangar - 1] * 60000;
+    if (which === 'careTime')   return [1,.85,.70,.60,.50][L.hangar - 1];
+    if (which === 'carePrice')  return [1,.95,.90,.85,.80][L.hangar - 1];
     if (which === 'fuelCut')    return [0,.04,.08,.13,.18][L.fuel - 1];
     if (which === 'cargoBoost') return [0,.05,.11,.18,.26][L.cargo - 1];
     if (which === 'schedulers') return [0,1,3,5,8,12][L.office - 1];
@@ -510,9 +526,112 @@ var Sim = (function () {
     return 0;
   }
 
-  /* Cost of operating one flight, after your buildings. */
-  function flightCost(s, acType, dist) {
-    var fuel = dist * acType.burnPerKm * (1 - effect(s, 'fuelCut'));
+  /* ---- condition ----
+     a.cond is 0 to 100 and a.hours what it has flown. An aircraft from a
+     server without 0014 has neither, and then none of this applies. */
+  function band(a) { return a.cond == null ? null : BANDS.filter(function (b) { return a.cond >= b.from; })[0]; }
+  function round2(x) { return Math.round(x * 100) / 100; }
+  function wear(a, gameMs) {
+    if (a.cond == null) return;
+    var h = gameMs / 3600000;
+    a.cond = Math.max(0, round2(a.cond - h * 0.9 * (1 + Math.min(1000, a.hours) / 1000)));
+    a.hours = round2(a.hours + h); delete a.careAt;
+  }
+  /* What a service costs and takes at an airport, your own or a strange one. */
+  function careQuote(s, a, code) {
+    var gone = 100 - a.cond, home = code === s.home, mult = home ? effect(s, 'carePrice') : 2.4 - 0.08 * AIRPORT_BY_CODE[code].w;
+    return { cost: Math.round(CARE[a.type] * gone * mult), dur: (45 + 2.5 * gone) * (home ? effect(s, 'careTime') : 1.5) * 60000 };
+  }
+  function inCare(a) { return !!a.careAt && a.freeAt > now(); }
+  function grounded(a) { var b = band(a); return !!b && b.id === 'grounded'; }
+  function doCare(s, a, at, by) {
+    var q = careQuote(s, a, a.at);
+    s.cash -= q.cost; a.cond = 100; a.careAt = at; a.freeAt = Math.max(a.freeAt, at + q.dur);
+    return { at: toReal(at), kind: 'service', n: 1, amount: -q.cost, by: by, what: a.id + ' in ' + AIRPORT_BY_CODE[a.at].city };
+  }
+  /* Why it cannot be serviced, sent home or sold right now, or null. */
+  function busy(s, a) {
+    return !a ? 'No such aircraft.' : onFlight(s, a.id) ? a.id + ' is in the air.' : nextUp(s, a.id) ? 'Cancel the next flight of ' + a.id + ' first.' : inCare(a) ? a.id + ' is being serviced.' : null;
+  }
+  function service(s, acId) {
+    var a = findAc(s, acId), no = busy(s, a);
+    if (no) return no;
+    if (a.cond > 95) return acId + ' does not need a service yet.';
+    /* one that may not fly can always be put right, even if you pay later */
+    if (s.cash < careQuote(s, a, a.at).cost && !grounded(a)) return 'Not enough cash.';
+    record(s, doCare(s, a, now(), 'you')); save(s);
+    return null;
+  }
+  /* An empty flight home: you pay the fuel and nobody pays you. */
+  function homeQuote(s, a) {
+    var ty = AC_BY_ID[a.type], d = Math.round(gcDistance(AIRPORT_BY_CODE[a.at], AIRPORT_BY_CODE[s.home]));
+    return { dist: d, cost: flightCost(s, ty, d, a), dur: d / ty.speed * 3600000 * (1 - lotFx(s, 'weather')) + 22 * 60000, reach: d <= ty.range };
+  }
+  function flyHome(s, acId) {
+    var a = findAc(s, acId), no = busy(s, a), q, go;
+    if (no) return no;
+    if (a.at === s.home) return acId + ' is already home.';
+    q = homeQuote(s, a); go = Math.max(a.freeAt, now());
+    if (!q.reach) return acId + ' cannot reach home in one flight.';
+    if (s.cash < q.cost) return 'Not enough cash.';
+    s.flights.push({ id: 'h' + acId + ':' + Math.round(go), acId: acId, from: a.at, to: s.home, dist: q.dist, ferry: 0, ferryFrom: null,
+                     departAt: go, arriveAt: go + q.dur, pay: 0, cost: q.cost, cargo: false, by: 'you' });
+    save(s);
+    return null;
+  }
+
+  /* ---- second-hand ----
+     What an aircraft is worth, and three of them for sale at every airport,
+     new ones every real hour. Mirrored in aerovia.used(). */
+  var USED_WINDOW = 60 * 3600000, USED_SLOTS = [[0, 2], [2, 2], [4, 3]];          // small, middle, large: first type of the slot, and out of how many
+  function valueOf(type, hours, cond) {
+    return Math.floor(AC_BY_ID[type].price * (0.35 + 0.65 * Math.max(0, 1 - hours / 2500)) * (0.6 + 0.4 * cond / 100) + 0.5);
+  }
+  function salePrice(a) { return Math.floor(valueOf(a.type, a.hours, a.cond) * 0.65); }
+  function usedWin() { return Math.floor(now() / USED_WINDOW); }
+  function buildUsed(win, idx) {
+    var seed = Math.imul(win, 0x27d4eb2f) ^ Math.imul(idx, 0x165667b1) ^ 0x3d41, p = USED_SLOTS[idx % 3];
+    var ty = AIRCRAFT[p[0] + Math.floor(rnd(seed ^ 0x1111) * p[1])], hours = 300 + Math.floor(rnd(seed ^ 0x2222) * 1201), cond = 35 + Math.floor(rnd(seed ^ 0x3333) * 46);
+    return { id: win + ':' + idx, type: ty.id, hours: hours, cond: cond, price: Math.floor(valueOf(ty.id, hours, cond) * (0.9 + 0.15 * rnd(seed ^ 0x4444)) / 500 + 0.5) * 500 };
+  }
+  function usedBoard(s) {
+    var at = AIRPORT_BY_CODE[s.home].idx * 3, win = usedWin();
+    return USED_SLOTS.map(function (x, n) { var o = buildUsed(win, at + n); o.sold = (s.used || []).indexOf(o.id) >= 0; return o; });
+  }
+  function deliver(s, typeId, price, cond, hours) {
+    var ty = AC_BY_ID[typeId];
+    if (!ty) return 'Unknown type.';
+    if (levelOf(s.xp) < ty.minLevel) return 'Needs level ' + ty.minLevel + '.';
+    if (s.fleet.length >= effect(s, 'stands')) return 'No free stand. Upgrade Gates.';
+    if (s.cash < price) return 'Not enough cash.';
+    s.cash -= price;
+    var reg = 'WE' + (s.nextReg++);
+    s.fleet.push({ id: reg, type: typeId, freeAt: now(), at: s.home, since: Date.now(), cond: cond, hours: hours });
+    record(s, { at: Date.now(), kind: 'purchase', n: 1, amount: -price, what: ty.name + ' ' + reg + (hours ? ', second-hand' : '') });
+    return null;
+  }
+  function buyUsed(s, id) {
+    var o = usedBoard(s).filter(function (x) { return x.id === id && !x.sold; })[0], err;
+    if (levelOf(s.xp) < USED_GATE) return 'Needs level ' + USED_GATE + '.';
+    if (!o) return 'That aircraft is no longer for sale.';
+    err = deliver(s, o.type, o.price, o.cond, o.hours);
+    if (!err) { s.used = s.used.filter(function (x) { return parseInt(x, 10) >= usedWin(); }).concat(id); save(s); }
+    return err;
+  }
+  function sell(s, acId) {
+    var a = findAc(s, acId), no = busy(s, a), p;
+    if (no) return no;
+    if (s.fleet.length < 2) return 'You cannot sell your last aircraft.';
+    p = salePrice(a); s.cash += p; s.fleet.splice(s.fleet.indexOf(a), 1);
+    record(s, { at: Date.now(), kind: 'sale', n: 1, amount: p, what: AC_BY_ID[a.type].name + ' ' + acId });
+    save(s);
+    return null;
+  }
+
+  /* Cost of operating one flight, after your buildings. A worn aircraft
+     burns more; without one this is what a good one costs. */
+  function flightCost(s, acType, dist, a) {
+    var b = a && band(a), fuel = dist * acType.burnPerKm * (1 - effect(s, 'fuelCut')) * (1 + (b ? b.fuel : 0));
     return Math.round(fuel + acType.fee * (1 - lotFx(s, 'solar')));
   }
   function flightPay(s, offer, ty) {
@@ -662,7 +781,7 @@ var Sim = (function () {
     return f;
   }
   function refusal(no, acId, offer) {
-    return { booked: acId + ' already has a next flight.', late: 'That job closes before ' + acId + ' is ready.', far: acId + ' is too far from ' + offer.A.city + '.', range: acId + ' cannot reach ' + offer.B.city + '.',
+    return { booked: acId + ' already has a next flight.', grounded: acId + ' needs a service before it can fly again.', late: 'That job closes before ' + acId + ' is ready.', far: acId + ' is too far from ' + offer.A.city + '.', range: acId + ' cannot reach ' + offer.B.city + '.',
              shed: 'Freight needs a cargo shed.', hold: acId + ' cannot carry freight.', seats: acId + ' has no seats.',
              full: 'All flights of this contract are booked.', deadline: 'That flight would land after the deadline.' }[no];
   }
@@ -690,7 +809,7 @@ var Sim = (function () {
         s.cash += f.pay - f.cost;
         s.xp += xpFor(s, f.dist);
         var ac = findAc(s, f.acId);
-        if (ac) { ac.freeAt = f.arriveAt + effect(s, 'turnaround'); ac.at = f.to; }
+        if (ac) { ac.freeAt = f.arriveAt + effect(s, 'turnaround'); ac.at = f.to; wear(ac, f.arriveAt - f.departAt); }
         events.push({ at: f.arriveAt, kind: 'landed', text: f.acId + ' ' + f.from + '→' + f.to,
                       amount: f.pay - f.cost, by: f.by || 'you', ac: f.acId, to: f.to });
         landed.push({ at: toReal(f.arriveAt), kind: 'flight', n: 1, ac: f.acId, from: f.from, to: f.to, cargo: !!f.cargo, by: 'you',
@@ -725,6 +844,13 @@ var Sim = (function () {
           var ac = idle[n];
           if (ac.freeAt >= t) continue;
           var type = AC_BY_ID[ac.type];
+          /* they send it to the hangar in time: at home sooner than elsewhere */
+          if (ac.cond < (ac.at === s.home ? 60 : 30) && (s.cash >= careQuote(s, ac, ac.at).cost || grounded(ac))) {
+            var sv = doCare(s, ac, ac.freeAt, 'scheduler');
+            landed.push(sv); did = true;
+            events.push({ at: ac.careAt, kind: 'service', text: ac.id + ' serviced in ' + AIRPORT_BY_CODE[ac.at].city, amount: sv.amount, by: 'scheduler' });
+            continue;
+          }
           /* the best job posted where it stands, in the window it came free */
           var w = windowOf(ac.freeAt), o = null, top = 0, here = whereIs(s, ac);
           for (var q = 0; q < OFFERS_PER_AIRPORT; q++) {
@@ -737,13 +863,13 @@ var Sim = (function () {
           var dur = (o.dist / type.speed) * 3600000 * (1 - lotFx(s, 'weather')) + 22 * 60000;
           if (ac.freeAt + dur > t) { ac.freeAt = t; continue; }
           var gross = flightPay(s, o, type), pay = Math.round(gross * (1 - comm));
-          var cost = flightCost(s, type, o.dist);
+          var cost = flightCost(s, type, o.dist, ac);
           s.cash += pay - cost;
           s.xp += xpFor(s, o.dist);
           landed.push({ at: toReal(ac.freeAt + dur), kind: 'flight', n: 1, ac: ac.id, from: o.A.code, to: o.B.code, cargo: !!o.cargo,
                         by: 'scheduler', pay: gross, cost: cost, fee: gross - pay, dist: o.dist, ferry: 0, dur: dur / TIME_SCALE });
           ac.freeAt = ac.freeAt + dur + effect(s, 'turnaround');
-          ac.at = o.B.code;
+          ac.at = o.B.code; wear(ac, dur);
           events.push({ at: ac.freeAt, kind: 'landed', text: ac.id + ' ' + o.A.code + '→' + o.B.code,
                         amount: pay - cost, by: 'scheduler' });
           did = true;
@@ -826,17 +952,9 @@ var Sim = (function () {
   }
 
   function buy(s, typeId) {
-    var ty = AC_BY_ID[typeId];
-    if (!ty) return 'Unknown type.';
-    if (levelOf(s.xp) < ty.minLevel) return 'Needs level ' + ty.minLevel + '.';
-    if (s.fleet.length >= effect(s, 'stands')) return 'No free stand. Upgrade Gates.';
-    if (s.cash < ty.price) return 'Not enough cash.';
-    s.cash -= ty.price;
-    var reg = 'WE' + (s.nextReg++);
-    s.fleet.push({ id: reg, type: typeId, freeAt: now(), at: s.home, since: Date.now() });
-    record(s, { at: Date.now(), kind: 'purchase', n: 1, amount: -ty.price, what: ty.name + ' ' + reg });
-    save(s);
-    return null;
+    var err = deliver(s, typeId, AC_BY_ID[typeId] ? AC_BY_ID[typeId].price : 0, 100, 0);
+    if (!err) save(s);
+    return err;
   }
   function upgrade(s, bid) {
     var b = BLD_BY_ID[bid], lv = s.buildings[bid];
@@ -864,6 +982,8 @@ var Sim = (function () {
     levelOf:levelOf, xpForLevel:xpForLevel, effect:effect, MAX_LEVEL:40,
     findAc:findAc, onFlight:onFlight, nextUp:nextUp, readyAt:readyAt, cancelNext:cancelNext,
     accept:accept, flightPos:flightPos, buy:buy, upgrade:upgrade,
+    band:band, grounded:grounded, inCare:inCare, busy:busy, careQuote:careQuote, service:service, homeQuote:homeQuote, flyHome:flyHome,
+    valueOf:valueOf, salePrice:salePrice, sell:sell, USED_WINDOW:USED_WINDOW, buildUsed:buildUsed, usedBoard:usedBoard, usedWin:usedWin, buyUsed:buyUsed,
     LOTS:LOTS, lotAct:lotAct, lotOf:lotOf, lotFx:lotFx, landOwned:landOwned, rent:rent, refund:refund, xpFor:xpFor,
     CONTRACT_WINDOW:CONTRACT_WINDOW, CONTRACT_SLOTS:CONTRACT_SLOTS, buildContract:buildContract, contractBoard:contractBoard, contractWin:contractWin, repOf:repOf, contractOut:contractOut,
     contractQuote:contractQuote, signContract:signContract, flyContract:flyContract, dropContract:dropContract, refusal:refusal,

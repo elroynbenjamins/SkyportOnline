@@ -914,11 +914,14 @@ var UI = (function () {
     if (!events.length || gapMs < 25000) return;
     var cared = events.filter(function (e) { return e.kind === 'service'; });
     var earned = events.reduce(function (s, e) { return s + (e.amount || 0); }, 0);
-    events = events.filter(function (e) { return e.kind !== 'service'; });
-    var auto = events.filter(function (e) { return e.by === 'scheduler'; }).length;
-    el('cuBody').innerHTML = '<p class="big good">' + money(earned) + '</p><p>' + events.length + (events.length === 1 ? ' flight' : ' flights') +
-      ' landed while you were away' + (auto ? ', ' + auto + ' of them planned by your schedulers' : '') + '.</p>' +
-      (cared.length ? '<p>They also had ' + (cared.length === 1 ? 'one aircraft' : cared.length + ' aircraft') + ' serviced, for ' + money(-cared.reduce(function (s, e) { return s + e.amount; }, 0)) + '.</p>' : '');
+    /* online one line stands for several flights */
+    var count = function (list) { return list.reduce(function (s, e) { return s + (e.n || 1); }, 0); };
+    var paid = -cared.reduce(function (s, e) { return s + e.amount; }, 0); cared = count(cared);
+    events = events.filter(function (e) { return e.kind === 'landed'; });
+    var auto = count(events.filter(function (e) { return e.by === 'scheduler'; })), flown = count(events);
+    el('cuBody').innerHTML = '<p class="big' + (earned < 0 ? '' : ' good') + '">' + money(earned) + '</p><p>' + flown + (flown === 1 ? ' flight' : ' flights') +
+      (auto && auto === flown ? ' planned by your schedulers' : '') + ' landed while you were away' + (auto && auto < flown ? ', ' + auto + ' of them planned by your schedulers' : '') + '.</p>' +
+      (cared ? '<p>' + (auto ? 'They also' : 'Your schedulers') + ' had ' + (cared === 1 ? 'one aircraft' : cared + ' aircraft') + ' serviced, for ' + money(paid) + '.</p>' : '');
     el('catchup').hidden = false; el('cuClose').focus();
   }
 

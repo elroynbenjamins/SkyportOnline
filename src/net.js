@@ -278,9 +278,15 @@ var Store = (function () {
         return rpc('aerovia_state').then(function (j) {
           var kept = S && S.kept, broken = S && S.broken;
           S = Object.assign(S || {}, shapeFromServer(j));
-          var n = (res && res.landed) || 0;
-          var ev = n ? [{ kind: 'landed', text: n + ' flight' + (n > 1 ? 's' : '') + ' landed',
-                        amount: (res.earned || 0) / 100, by: 'you', at: Date.now() }] : [];
+          /* one line for the flights you planned and one for those your schedulers
+             planned; the server tells the money for both together */
+          var n = (res && res.landed) || 0, auto = Math.min(n, (res && res.by_scheduler) || 0), ev = [];
+          var said = function (k, by, amount) {
+            if (k) ev.push({ kind: 'landed', n: k, text: k + ' flight' + (k > 1 ? 's' : '') + ' landed', amount: amount, by: by, at: Date.now() });
+          };
+          said(n - auto, 'you', (res.earned || 0) / 100);
+          said(auto, 'scheduler', n - auto ? 0 : (res.earned || 0) / 100);
+          if (res && res.cared) ev.push({ kind: 'service', n: res.cared, text: res.cared + ' aircraft serviced', amount: -(res.care_cost || 0) / 100, by: 'scheduler', at: Date.now() });
           S.log.filter(function (l) { return l.kind === 'contract'; }).slice(0, Math.max(0, S.kept - kept) || 0).forEach(function (l) {
             ev.push({ kind: 'contract', text: l.text, amount: l.amount, by: 'you', at: Date.now() });
           });
@@ -356,7 +362,7 @@ var Store = (function () {
         var euros = function (r) {
           var e = Object.assign({}, r, { at: Date.parse(r.at) });
           ['pay', 'cost', 'amount'].forEach(function (k) { if (e[k] != null) e[k] /= 100; });
-          if (e.kind === 'flight') { e.fee = 0; e.dur = e.dur * 1000; }
+          if (e.kind === 'flight') { e.fee = (e.fee || 0) / 100; e.dur = e.dur * 1000; }
           return e;
         };
         var ages = {}; Object.keys(j.ages).forEach(function (k) { ages[k] = Date.parse(j.ages[k]); });

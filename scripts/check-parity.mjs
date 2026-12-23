@@ -120,5 +120,31 @@ check('functions open to visitors', 'aerovia.level_of,aerovia.my_airline,public.
   sql(`select string_agg(f, ',' order by f) from (select distinct n.nspname || '.' || p.proname f from pg_proc p join pg_namespace n on n.oid = p.pronamespace where ${OURS} and has_function_privilege('anon', p.oid, 'execute')) x`));
 check('functions closed to players', '',
   sql(`select coalesce(string_agg(p.proname, ','), '') from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and left(p.proname, 8) = 'aerovia_' and not has_function_privilege('authenticated', p.oid, 'execute')`));
+// 10. what a scheduler would choose (0016_schedulers.sql, schedPick): the same jobs to choose
+//     from, and the same one first. The page counts in euros and the server in cents, so a job
+//     that earns next to nothing, or two that earn almost the same, may fall either way:
+//     those are left out of the comparison rather than called equal.
+{
+  const npcs = +sql('select aerovia.npc_count()'); Sim.setNpcs(npcs);
+  const S = { home: 'AKL', buildings: { office: 1, gates: 1, hangar: 1, fuel: 1, cargo: 2 }, lots: [], flights: [], claims: {}, fleet: [] };
+  let n = 0, firsts = 0;
+  for (const code of ['AMS', 'LIS', 'JFK', 'SIN', 'INN', 'GRU']) for (const [type, cond] of [['do228', 100], ['at72', 55], ['dh8f', 100], ['a20n', 30], ['e190', 9]])
+    for (const back of [0.1, 0.9, 3.4]) {
+      const at = Math.floor((w0 - back) * Sim.WINDOW_MS), ac = { id: 'WE101', type, cond, hours: 0, at: code, freeAt: at };
+      const js = Sim.schedPick(S, ac, at, true), sure = js.filter((x) => x.pay - x.cost > 3);
+      const pg = sql(`select coalesce(string_agg(offer_id || ' ' || (pay - cost), ',' order by ord), '') from aerovia.sched_pick(null, '${type}', ${cond}, '${code}', ${at}, 1, 2) with ordinality as t(offer_id, to_code, dist_km, cargo, pay, cost, worn, dur_s, ord)`)
+        .split(',').filter(Boolean).map((x) => x.split(' '));
+      const pgSure = pg.filter((x) => +x[1] > 300).map((x) => x[0]);
+      const same = sure.map((x) => x.o.id).sort().join() === pgSure.slice().sort().join() &&
+        sure.every((x) => { const p = pg.find((y) => y[0] === x.o.id); return p && Math.abs(+p[1] / 100 - (x.pay - x.cost)) <= 2; });
+      if (!same) check(`scheduler's choice at ${code} with ${type} at ${cond}%`, sure.map((x) => x.o.id + ' ' + (x.pay - x.cost)).join(), pg.map((x) => x[0] + ' ' + x[1] / 100).join());
+      const clear = sure.length < 2 || sure[0].worth > sure[1].worth * 1.005;
+      if (same && sure.length && clear) { firsts++; if (sure[0].o.id !== pgSure[0]) check(`scheduler's first choice at ${code} with ${type}`, sure[0].o.id, pgSure[0]); }
+      n += sure.length;
+    }
+  check('scheduler choices compared, some to choose from', true, n > 100 && firsts > 30);
+  console.log(`      ${n} jobs in 90 situations, ${firsts} first choices`);
+  Sim.setNpcs(NPCS.length);
+}
 console.log(fails ? `\n${fails} parity failure(s)` : '\nall parity checks passed');
 process.exit(fails ? 1 : 0);

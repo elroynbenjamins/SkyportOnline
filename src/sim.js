@@ -786,6 +786,25 @@ var Sim = (function () {
              full: 'All flights of this contract are booked.', deadline: 'That flight would land after the deadline.' }[no];
   }
 
+  /* What a scheduler may choose from for an aircraft that came free at `at`,
+     best first: the jobs of this window and the one before at the airport
+     where it stands, that were posted by then, not yet taken by a computer
+     airline, not claimed, that it can fly and that make money. Mirrored in
+     aerovia.sched_pick(). `flat` leaves the crowding of a route out, as the
+     server does. */
+  function schedPick(s, ac, at, flat) {
+    var here = whereIs(s, ac), w = windowOf(at), out = [];
+    for (var k = w - 1; k <= w; k++) for (var q = 0; q < OFFERS_PER_AIRPORT; q++) {
+      var c = buildOffer(k, here.idx * OFFERS_PER_AIRPORT + q, at);
+      /* 'late' asks whether it could still leave now, which is not the question for a moment that has passed */
+      if (!c || c.openAt > at || c.rivalAt <= at || s.claims[c.id] || (unfit(s, c, ac, 0) || 'late') !== 'late') continue;
+      if (flat) c.mult = 1;
+      var x = quote(s, c, ac);
+      if (x.net > 0) out.push({ o: c, pay: x.pay, cost: x.cost, dur: x.dur, worth: x.net / x.dur });
+    }
+    return out.sort(function (a, b) { return b.worth - a.worth || (a.o.id < b.o.id ? -1 : 1); });
+  }
+
   /* ---- 7. RESOLVING TIME THAT PASSED --------------------------------
      Called on load and on every view. Walks forward through everything
      that *would have happened* since you were last here and applies it.
@@ -851,19 +870,14 @@ var Sim = (function () {
             events.push({ at: ac.careAt, kind: 'service', text: ac.id + ' serviced in ' + AIRPORT_BY_CODE[ac.at].city, amount: sv.amount, by: 'scheduler' });
             continue;
           }
-          /* the best job posted where it stands, in the window it came free */
-          var w = windowOf(ac.freeAt), o = null, top = 0, here = whereIs(s, ac);
-          for (var q = 0; q < OFFERS_PER_AIRPORT; q++) {
-            var c = buildOffer(w, here.idx * OFFERS_PER_AIRPORT + q, ac.freeAt);
-            if (!c || unfit(s, c, ac, 0)) continue;
-            var worth = quote(s, c, ac);
-            if (worth.net / worth.dur > top) { top = worth.net / worth.dur; o = c; }
-          }
+          /* the best job it could have taken where it stands, at the moment it came free */
+          var w = windowOf(ac.freeAt), o = (schedPick(s, ac, ac.freeAt)[0] || {}).o;
           if (!o) { ac.freeAt = Math.min(t, (w + 1) * WINDOW_MS); did = true; continue; }
           var dur = (o.dist / type.speed) * 3600000 * (1 - lotFx(s, 'weather')) + 22 * 60000;
           if (ac.freeAt + dur > t) { ac.freeAt = t; continue; }
           var gross = flightPay(s, o, type), pay = Math.round(gross * (1 - comm));
           var cost = flightCost(s, type, o.dist, ac);
+          s.claims[o.id] = true;
           s.cash += pay - cost;
           s.xp += xpFor(s, o.dist);
           landed.push({ at: toReal(ac.freeAt + dur), kind: 'flight', n: 1, ac: ac.id, from: o.A.code, to: o.B.code, cargo: !!o.cargo,
@@ -987,6 +1001,6 @@ var Sim = (function () {
     LOTS:LOTS, lotAct:lotAct, lotOf:lotOf, lotFx:lotFx, landOwned:landOwned, rent:rent, refund:refund, xpFor:xpFor,
     CONTRACT_WINDOW:CONTRACT_WINDOW, CONTRACT_SLOTS:CONTRACT_SLOTS, buildContract:buildContract, contractBoard:contractBoard, contractWin:contractWin, repOf:repOf, contractOut:contractOut,
     contractQuote:contractQuote, signContract:signContract, flyContract:flyContract, dropContract:dropContract, refusal:refusal,
-    flightCost:flightCost, flightPay:flightPay, grossFor:grossFor, nearby:nearby
+    schedPick:schedPick, flightCost:flightCost, flightPay:flightPay, grossFor:grossFor, nearby:nearby
   };
 })();

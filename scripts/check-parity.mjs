@@ -18,6 +18,7 @@ new Function('g', readFileSync(join(here, '..', 'src', 'data.js'), 'utf8') +
   'g.CARRIER_A=CARRIER_A; g.CARRIER_B=CARRIER_B; g.CARRIER_C=CARRIER_C;')(sandbox);
 Object.assign(globalThis, sandbox);
 globalThis.localStorage = { getItem: () => null, setItem(){}, removeItem(){} };
+new Function(readFileSync(join(here, '..', 'src', 'events.js'), 'utf8') + '\nglobalThis.Events = Events;')();
 new Function(readFileSync(join(here, '..', 'src', 'sim.js'), 'utf8') + '\nglobalThis.Sim = Sim;')();
 
 const sql = (q) => execSync(`${PSQL} -tAc ${JSON.stringify(q)}`, { encoding: 'utf8' }).trim();
@@ -94,6 +95,36 @@ for (const n of [NPCS.length, 37, NPC_MIN]) {
   j.forEach((x, i) => { if (x !== p[i]) check('taken', x, p[i]); });
 }
 Sim.setNpcs(NPCS.length);
+// 8. the event calendar. scripts/check-events.mjs already compares the
+//    browser calendar with the SQL seed as text; this checks the database
+//    actually holds it and resolves a window the same way.
+check('event calendar version', Events.VERSION, sql('select aerovia.event_calendar_version()'));
+check('event caps', [Events.CAPS.demandMin, Events.CAPS.demandMax, Events.CAPS.priceMax].join(' '),
+  sql("select concat_ws(' ', aerovia.event_demand_min()::float8, aerovia.event_demand_max()::float8, aerovia.event_price_max()::float8)"));
+check('events seeded', Events.all.length, sql('select count(*) from aerovia.events'));
+for (const e of Events.all) {
+  const keys = e.scope.kind === 'world' ? '' : (e.scope.codes || e.scope.cc).join(',');
+  check(`event ${e.id}`,
+    [e.v, e.scope.kind, keys, e.product, Events.startMs(e), Events.endMs(e), e.demand, e.price, e.live].join(' '),
+    sql(`select concat_ws(' ', v, scope, array_to_string(scope_keys, ','), product,
+           (extract(epoch from starts_at) * 1000)::bigint, (extract(epoch from ends_at) * 1000)::bigint,
+           demand::float8, price::float8, live) from aerovia.events where id = '${e.id}'`));
+}
+// the resolver, inside and outside a drafted window. Both sides must say
+// "nothing applies": a draft that moved a price on one side only would be
+// the exact failure the calendar exists to prevent.
+for (const e of Events.all) {
+  const code = e.scope.kind === 'airport' ? e.scope.codes[0]
+    : e.scope.kind === 'country' ? AIRPORTS.find((a) => e.scope.cc.includes(a.cc)).code
+    : AIRPORTS[0].code;
+  const mid = new Date(Math.floor((Events.startMs(e) + Events.endMs(e)) / 2)).toISOString();
+  const m = Events.modifiers(code, 'both', Date.parse(mid));
+  check(`event resolve ${e.id} at ${code}`, [m.demand, m.price, m.ids[0] || '-'].join(' '),
+    sql(`select concat_ws(' ', aerovia.event_demand_at('${code}', 'both', '${mid}')::float8,
+           aerovia.event_price_at('${code}', 'both', '${mid}')::float8,
+           coalesce(aerovia.event_at('${code}', 'both', '${mid}'), '-'))`));
+}
+
 // turnaround is a GAME-minute ladder; the server must return it as REAL time
 for (const [lvl, gameMin] of [[1, 45], [2, 35], [3, 28], [4, 22], [5, 18]]) {
   check(`turnaround(${lvl}) real seconds`,

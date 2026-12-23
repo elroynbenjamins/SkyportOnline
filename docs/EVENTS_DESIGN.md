@@ -120,7 +120,7 @@ Writes remain `SECURITY DEFINER` RPCs; clients hold no write grants. The server 
 
 | Stage | Scope | Gate |
 | --- | --- | --- |
-| E0 | Event calendar format, JS/SQL parity check, settlement records event id and version — no player-visible events | Parity test green; no change to any existing quote |
+| E0 **(built)** | Event calendar format, JS/SQL parity check, settlement records event id and version — no player-visible events | Parity test green; no change to any existing quote |
 | E1 | Pop-up events: two kinds, inbox surface, decline, expiry, claim idempotence | Two-tab and refresh double-claim tests; cap on payout verified in simulation |
 | E2 | One world event end to end (parcel peak), events panel, participation tiers, event cosmetic | Measured demand shift inside caps; no board starvation; offline airlines unharmed |
 | E3 | Remaining starter events, overlap rules, previews and countdowns | Overlap resolution tested; no two events on one region |
@@ -128,6 +128,18 @@ Writes remain `SECURITY DEFINER` RPCs; clients hold no write grants. The server 
 | E5 | Bounded negative variation, competitive alliance standings, legacy and anniversary pieces | Only after E2–E4 evidence and explicit owner approval |
 
 Each stage ships behind an independent feature flag, with additive migrations and a calendar version that an older client can reject cleanly rather than mispricing.
+
+## What exists today (E0)
+
+| Piece | Where |
+| --- | --- |
+| Calendar, caps, window rules and the resolver | [src/events.js](../src/events.js) |
+| Same calendar server side, plus `event_demand_at` / `event_price_at` / `event_at` | [supabase/migrations/0013_events.sql](../supabase/migrations/0013_events.sql) |
+| Provenance: `flights.event_id` and `flights.event_version`, filled by an insert trigger | same migration |
+| Calendar validation with no database: browser/SQL drift, caps, window length, crowding, real place names, resolver rules | `npm run test:events` ([scripts/check-events.mjs](../scripts/check-events.mjs)) |
+| Calendar parity against a live database | `npm run test:parity` ([scripts/check-parity.mjs](../scripts/check-parity.mjs)) |
+
+The five starter events are shipped as **drafts** (`live: false`). The resolver returns the neutral result for every airport at every instant, so no quote in the game moves; the format is nevertheless exercised by real data rather than by a hypothetical. Provenance is stamped by a trigger on `flights` rather than by editing the six accept functions spread across five migrations, so no existing pricing path changes. Making an entry live is a separate decision with its own gate, and `check-events.mjs` asserts that none is live while the project is at E0 — that assertion is the thing to delete when E2 ships.
 
 ## Open questions
 

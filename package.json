@@ -11,6 +11,7 @@
     "db:push": "supabase db push",
     "db:seed": "node scripts/gen-seed.mjs > supabase/migrations/0005_seed.sql",
     "test:parity": "node scripts/check-parity.mjs",
+    "test:events": "node scripts/check-events.mjs",
     "test:guide": "node scripts/check-guide.mjs"
   },
   "license": "MIT"

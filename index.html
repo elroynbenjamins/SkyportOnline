@@ -45,6 +45,7 @@
       <button class="quiet" id="jobAdvanced" type="button" aria-expanded="false">Filters</button>
       <button class="icon grow" id="jobWide"><svg viewBox="0 0 24 24"><path class="out" d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/><path class="in" d="M20 10h-6V4M14 10l6-6M4 14h6v6M10 14l-6 6"/></svg></button></div>
     <div class="crew" id="jobCrew" role="group" aria-label="Aircraft" hidden></div>
+    <div class="crew events" id="jobEvents" role="group" aria-label="What is going on near your aircraft" hidden></div>
     <p class="label">Pick up within</p>
     <div class="filters">
     <div class="seg" id="jobRadius" role="group" aria-label="Distance from your aircraft to the pick-up"></div>
@@ -118,6 +119,7 @@
 <section class="brief float" id="routeBrief" aria-label="Flight preview" hidden>
   <div class="brief-head"><button id="backJobs" class="quiet">‹ Jobs</button><strong id="briefRoute"></strong><button class="btn" id="briefFly">Fly</button></div>
   <p id="briefLeg"></p>
+  <p id="briefEvent" hidden></p>
   <dl><div><dt>Revenue</dt><dd id="briefPay"></dd></div><div><dt>Costs</dt><dd id="briefCost"></dd></div><div><dt>Net profit</dt><dd id="briefNet"></dd></div></dl>
   <p id="briefTime" role="status"></p>
 </section>

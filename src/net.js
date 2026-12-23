@@ -36,6 +36,8 @@ var Store = (function () {
      cash is in whole euros on the client; the server stores cents.      */
 
   function told(err) { return err ? Promise.reject(new Error(err)) : Promise.resolve(); }
+  /* Sim returns a sentence when it refuses, and null when it did it. */
+  function err(e) { return e ? Promise.reject(new Error(e)) : Promise.resolve(); }
 
   /* =================== LOCAL =================== */
   var Local = {
@@ -75,6 +77,10 @@ var Store = (function () {
     sign: function (id) { var err = Sim.signContract(S, id); return err ? Promise.reject(new Error(err)) : Promise.resolve(); },
     drop: function (id) { var err = Sim.dropContract(S, id); return err ? Promise.reject(new Error(err)) : Promise.resolve(); },
     fly: function (id, acId) { var r = Sim.flyContract(S, id, acId); return typeof r === 'string' ? Promise.reject(new Error(r)) : Promise.resolve(r); },
+    crewHire:   function (id) { return err(Sim.hire(S, id)); },
+    crewAssign: function (crewId, acId) { return err(Sim.assign(S, crewId, acId)); },
+    crewTrain:  function (crewId, course) { return err(Sim.train(S, crewId, course)); },
+    crewLet:    function (crewId) { return err(Sim.dismiss(S, crewId)); },
     accounts: function () {
       var first = S.bookSince, ages = {};
       S.fleet.forEach(function (a) { ages[a.id] = a.since || first; });
@@ -150,6 +156,13 @@ var Store = (function () {
         return { at: Date.parse(l.at), kind: l.kind,
                  amount: l.amount / 100, text: l.note, by: 'you' };
       }),
+      crew: (j.crew || []).map(function (c) {
+        return { id: c.id, role: c.role, name: c.name, age: c.age, xp: c.xp, legs: c.legs,
+                 ac: c.aircraft_id ? regOf(j, c.aircraft_id) : null, done: c.courses_done || [],
+                 hired: c.hired_at ? Date.now() - (realNow - Date.parse(c.hired_at)) : Date.now(),
+                 until: c.training_until ? toGame(c.training_until) : 0, course: c.course };
+      }),
+      hired: j.hired || [], nextCrew: 1,
       claims: {},
       serverSkew: Date.parse(j.server_now) - Date.now()
     };
@@ -344,6 +357,13 @@ var Store = (function () {
     lot: function (n, act, kind) {
       return rpc('aerovia_lot', { p_lot: n + 1, p_act: act, p_building: kind || null }).then(Remote.refresh);
     },
+    crewHire: function (id) { return rpc('aerovia_hire', { p_id: id }).then(Remote.refresh); },
+    crewAssign: function (crewId, acId) {
+      var a = acId && Sim.findAc(S, acId);
+      return rpc('aerovia_crew_assign', { p_crew: crewId, p_aircraft: a ? a.uuid : null }).then(Remote.refresh);
+    },
+    crewTrain: function (crewId, course) { return rpc('aerovia_crew_train', { p_crew: crewId, p_course: course }).then(Remote.refresh); },
+    crewLet: function (crewId) { return rpc('aerovia_crew_release', { p_crew: crewId }).then(Remote.refresh); },
     sign: function (id) { return rpc('aerovia_sign', { p_id: id }).then(Remote.refresh); },
     drop: function (id) { return rpc('aerovia_drop', { p_id: id }).then(Remote.refresh); },
     fly: function (id, acId) { return rpc('aerovia_fly', { p_id: id, p_aircraft: Sim.findAc(S, acId).uuid }).then(Remote.refresh); },

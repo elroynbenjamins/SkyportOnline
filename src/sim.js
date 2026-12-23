@@ -519,7 +519,7 @@ var Sim = (function () {
     var p = grossFor(offer, ty || offer.want);
     if (offer.cargo) p *= (1 + effect(s, 'cargoBoost'));
     var home = offer.A.code === s.home || offer.B.code === s.home;
-    p = Math.round(p) * (1 + (offer.cargo ? (home ? lotFx(s, 'cold') : 0) : lotFx(s, 'rail') + (home ? lotFx(s, 'shops') : 0)));
+    p = Math.round(p) * (1 + (offer.cargo ? (home ? lotFx(s, 'cold') : 0) : surfaceFx(s) + (home ? lotFx(s, 'shops') : 0)));
     return Math.round(p + (offer.cargo ? 0 : lotFx(s, 'mail')));
   }
 
@@ -530,6 +530,12 @@ var Sim = (function () {
   function lotOf(s, kind) { return (s.lots || []).filter(function (l) { return l && l.b === kind; })[0] || null; }
   function lotFx(s, kind) { var l = lotOf(s, kind); return l ? LOT_BY_ID[kind].fx[l.lv - 1] : 0; }
   function landOwned(s) { return (s.lots || []).filter(Boolean).length; }
+  /* How easily travellers reach you from the ground. The bus station and the
+     train station add up, to no more than SURFACE_CAP: two ways to the same
+     door are worth less than twice one way. Mirrored by aerovia.surface_fx(). */
+  function surfaceFx(s) {
+    return Math.min(SURFACE_CAP, SURFACE_LOTS.reduce(function (n, k) { return n + lotFx(s, k); }, 0));
+  }
   function xpFor(s, dist) { return Math.round(Math.max(12, Math.round(dist / 3)) * (1 + lotFx(s, 'school'))); }
   /* What is in the hotel safe. Real time, like the books. */
   function rent(s) {
@@ -864,7 +870,8 @@ var Sim = (function () {
     levelOf:levelOf, xpForLevel:xpForLevel, effect:effect, MAX_LEVEL:40,
     findAc:findAc, onFlight:onFlight, nextUp:nextUp, readyAt:readyAt, cancelNext:cancelNext,
     accept:accept, flightPos:flightPos, buy:buy, upgrade:upgrade,
-    LOTS:LOTS, lotAct:lotAct, lotOf:lotOf, lotFx:lotFx, landOwned:landOwned, rent:rent, refund:refund, xpFor:xpFor,
+    LOTS:LOTS, lotAct:lotAct, lotOf:lotOf, lotFx:lotFx, surfaceFx:surfaceFx, SURFACE_CAP:SURFACE_CAP, SURFACE_LOTS:SURFACE_LOTS,
+    landOwned:landOwned, rent:rent, refund:refund, xpFor:xpFor,
     CONTRACT_WINDOW:CONTRACT_WINDOW, CONTRACT_SLOTS:CONTRACT_SLOTS, buildContract:buildContract, contractBoard:contractBoard, contractWin:contractWin, repOf:repOf, contractOut:contractOut,
     contractQuote:contractQuote, signContract:signContract, flyContract:flyContract, dropContract:dropContract, refusal:refusal,
     flightCost:flightCost, flightPay:flightPay, grossFor:grossFor, nearby:nearby

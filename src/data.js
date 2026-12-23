@@ -277,6 +277,12 @@ const LOT_BUILDINGS = [
       { cost:480000,  gate:12, label:'Freight from or to home pays +18%' },
       { cost:1500000, gate:16, label:'Freight from or to home pays +26%' }
     ]},
+  { id:'bus', name:'Bus and coach station', blurb:'City buses and regional coaches pull up at the door, so travellers without a car can still reach you.', fx:[.02,.035,.05],
+    levels:[
+      { cost:90000,   gate:5,  label:'All passenger flights pay +2%' },
+      { cost:330000,  gate:9,  label:'All passenger flights pay +3.5%' },
+      { cost:1000000, gate:13, label:'All passenger flights pay +5%' }
+    ]},
   { id:'rail', name:'Train station', blurb:'Travellers from the whole region can reach you, so your aircraft leave fuller everywhere.', fx:[.04,.07,.11],
     levels:[
       { cost:400000,  gate:12, label:'All passenger flights pay +4%' },
@@ -285,6 +291,14 @@ const LOT_BUILDINGS = [
     ]}
 ];
 const LOT_BY_ID = {}; LOT_BUILDINGS.forEach(function(b){ LOT_BY_ID[b.id] = b; });
+/* Surface access: the bus station and the train station do the same job, so
+   they share one capped bonus instead of stacking without limit. Read by
+   Sim.surfaceFx() and mirrored by aerovia.surface_cap() in 0013_surface.sql.
+   At the top of both, 11% + 5% is held back to 15%; with shops (+20% at home)
+   that keeps permanent passenger uplift at the 35% ceiling in
+   docs/LONG_TERM_BALANCE.md. */
+const SURFACE_CAP = .15;
+const SURFACE_LOTS = ['bus', 'rail'];
 const HOTEL_HOURS = 8;                                  // real hours the safe holds
 
 /* Contracts: fly one route a number of times before a deadline. Clients

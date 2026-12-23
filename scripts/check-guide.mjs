@@ -64,4 +64,16 @@ const otherGuide = Guide.create(other,hooks); assert.equal(otherGuide.initialVie
 assert.notEqual(Guide.key(other),key);
 const existing = Sim.freshSave('Existing','AMS'); existing.airlineId = 'existing-id'; existing.xp = 100;
 assert.equal(Guide.create(existing,hooks).active(),false);
-console.log('PASS: ordered guide, real dispatch and settlement, pause/reload, replay and airline isolation.');
+/* Surface access: bus station and train station add up, but only to the cap,
+   and the cap never costs a player who has just one of them. */
+const ground = Sim.freshSave('Ground Air','AMS');
+const put = (kind, lv) => { ground.lots = (ground.lots||[]).filter(l => !l || l.b !== kind); ground.lots.push({ b: kind, lv, at: Date.now() }); };
+assert.equal(Sim.surfaceFx(ground), 0);
+put('bus', 1); assert.equal(Math.round(Sim.surfaceFx(ground)*1000), 20);
+put('rail', 2); assert.equal(Math.round(Sim.surfaceFx(ground)*1000), 90);      // 2% + 7% is under the cap
+put('bus', 3); assert.equal(Math.round(Sim.surfaceFx(ground)*1000), 120);
+put('rail', 3); assert.equal(Sim.surfaceFx(ground), Sim.SURFACE_CAP);          // 5% + 11% is over it
+ground.lots = [{ b: 'rail', lv: 3, at: Date.now() }];
+assert.equal(Math.round(Sim.surfaceFx(ground)*1000), 110);
+assert.ok(Sim.SURFACE_CAP + 0.20 <= 0.35, 'surface access plus shops stays inside the permanent passenger ceiling');
+console.log('PASS: ordered guide, real dispatch and settlement, pause/reload, replay, airline isolation and the capped surface-access bonus.');

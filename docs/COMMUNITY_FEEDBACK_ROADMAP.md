@@ -174,7 +174,7 @@ Existing accounts show scheduler commission category locally, ranking (up to 100
 **Priority:** P3 · **Status:** Exploration  
 **Source IDs (net votes):** #38 (5), #98 (3), #107 (3), #115 (2), #152 (0), #173 (-3).
 
-Existing train station is a passenger-pay bonus, not a rail simulation. Prefer airline-native connecting passengers and cargo, dedicated feeder filters, route radius and no double booking. Consider intermodal only if it improves core airline decisions, with explicit internal/alliance/public release settings.
+Existing train station and bus and coach station are passenger-pay bonuses, not a transport simulation. Together they are a single capped surface-access budget (+15% at most, SURFACE_CAP in src/data.js), with the bus station as the mid-game rung at level 5 and the train station as the late one at level 12. Prefer airline-native connecting passengers and cargo, dedicated feeder filters, route radius and no double booking. Consider intermodal only if it improves core airline decisions, with explicit internal/alliance/public release settings.
 
 ### Player-driven demand and world projects
 

@@ -30,7 +30,9 @@ They stack deliberately: a world event supplies the theme, pop-ups give the indi
 
 A pop-up is a short-lived, airline-scoped opportunity surfaced in the operations inbox and, when the player is actually looking, as a quiet card — never a modal that steals a click from a flight control.
 
-**Generation.** Deterministic, exactly like the slot board: an id encodes airline, window and index; the server regenerates the offer from the id and computes the payment itself. A pop-up is eligible when an aircraft of the airline is idle at or near the origin and the player has not already been offered that id. Candidate cadence: at most one pop-up per airline per 90 real minutes, at most four per real day, suppressed entirely during the first session until the guided first flight is settled.
+**Generation.** Deterministic, exactly like the slot board: an id encodes airline, window and index; the server regenerates the offer from the id and computes the payment itself. A pop-up is eligible when an aircraft of the airline is idle at or near the origin and the player has not already been offered that id. Candidate cadence, **revised during E1**: the first draft said one per 90 real minutes, which at the 60× clock is close to four game-days — a different game from the one with a four-minute market window. The cadence is therefore written in game time: one window every 12 game-hours (12 real minutes), of which roughly 55% hold anything, and a pop-up stays open for 6 game-hours. One per window per airline, enforced by the claim's primary key. Suppressed entirely during the first session until the guided first flight is settled.
+
+The origin is deliberately **not** in the seed. The seed decides what the job is; the origin is any airport where the airline actually has an idle aircraft, checked against the server's own fleet rows. So the choice of origin is presentation and the eligibility check is the real rule — a client asking for an airport it has nobody at gets nothing, however it built the id.
 
 **Kinds to prototype**, in rough order of effort:
 
@@ -136,8 +138,12 @@ Each stage ships behind an independent feature flag, with additive migrations an
 | Calendar, caps, window rules and the resolver | [src/events.js](../src/events.js) |
 | Same calendar server side, plus `event_demand_at` / `event_price_at` / `event_at` | [supabase/migrations/0013_events.sql](../supabase/migrations/0013_events.sql) |
 | Provenance: `flights.event_id` and `flights.event_version`, filled by an insert trigger | same migration |
+| Pop-up generator, kinds, premium ceiling and eligibility (E1, generator half) | [src/sim.js](../src/sim.js) `buildPopup` / `popupFor`, constants in [src/events.js](../src/events.js) |
+| Same generator server side, claim and decline tables, `aerovia_popup()` | [supabase/migrations/0014_popups.sql](../supabase/migrations/0014_popups.sql) |
 | Calendar validation with no database: browser/SQL drift, caps, window length, crowding, real place names, resolver rules | `npm run test:events` ([scripts/check-events.mjs](../scripts/check-events.mjs)) |
 | Calendar parity against a live database | `npm run test:parity` ([scripts/check-parity.mjs](../scripts/check-parity.mjs)) |
+
+Pop-ups are generated but not yet bookable: the accept path has to run the same range, turnaround, funds and stand checks as an ordinary accept, and those live in `aerovia.accept_slot()`, so extending it is its own change with its own tests. Until then `Events.POPUP.enabled` is false and `popupFor()` returns nothing.
 
 The five starter events are shipped as **drafts** (`live: false`). The resolver returns the neutral result for every airport at every instant, so no quote in the game moves; the format is nevertheless exercised by real data rather than by a hypothetical. Provenance is stamped by a trigger on `flights` rather than by editing the six accept functions spread across five migrations, so no existing pricing path changes. Making an entry live is a separate decision with its own gate, and `check-events.mjs` asserts that none is live while the project is at E0 — that assertion is the thing to delete when E2 ships.
 

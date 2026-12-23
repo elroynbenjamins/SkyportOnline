@@ -33,6 +33,43 @@ const EVENT_CAPS = { demandMin: 0.8, demandMax: 1.6, priceMax: 0.20 };
 /* Window length and crowding rules, also enforced by check-events.mjs. */
 const EVENT_MIN_DAYS = 5, EVENT_MAX_DAYS = 14, EVENT_MAX_OVERLAP = 2;
 
+/* ---- pop-up events (stage E1) --------------------------------------
+   A pop-up is one short-lived job offered to one airline. Like the slot
+   board it is not stored: an id says which airline, which window and
+   which airport, and both sides regenerate the rest. Sim.buildPopup()
+   does the generating, because it needs the world; the numbers live here
+   with the rest of the event rules.
+
+   The design document says "at most one per 90 real minutes". At the 60x
+   clock that is nearly four game-days, which is a different game from the
+   one with a four-minute market window, so the cadence is written in game
+   time instead: one window every 12 game-hours, which is 12 real minutes,
+   and roughly half of those windows are empty.
+
+   POPUP_PREMIUM is the hard ceiling from the design: a pop-up may pay at
+   most this much more than the ordinary job it sits beside. A good
+   pop-up is a nice afternoon, not a strategy. */
+const POPUP_ENABLED = false;                       // stage flag: E1 is not live yet
+const POPUP_WINDOW_MS = 12 * 60 * 60000;           // 12 game-hours = 12 real minutes
+const POPUP_LIFE_MS = 6 * 60 * 60000;              // how long one stays open
+const POPUP_CHANCE = 0.55;                         // windows that hold anything at all
+const POPUP_PREMIUM = 0.40;                        // ceiling over a comparable job
+const POPUP_PREMIUM_MIN = 0.15;
+
+/* Each kind shapes where the job goes and how much of the premium it
+   carries. 'pool' is how many of the origin's nearest airports it draws
+   from; 0 means anywhere in the world, 'home' means fly toward base. */
+const POPUP_KINDS = [
+  { id: 'charter',     title: 'Late charter',    pool: 8,      cargo: false, lift: 1.00,
+    blurb: 'A group needs a lift from where your aircraft already stands.' },
+  { id: 'positioning', title: 'Positioning deal', pool: 'home', cargo: false, lift: 0.55,
+    blurb: 'Someone pays for a leg you were going to fly empty.' },
+  { id: 'freight',     title: 'Diverted cargo',  pool: 60,     cargo: true,  lift: 0.85,
+    blurb: "Freight stranded by another carrier's cancellation." },
+  { id: 'survey',      title: 'Survey flight',   pool: 0,      cargo: false, lift: 0.70,
+    blurb: 'One-off work on an unusual routing.' }
+];
+
 /* The calendar.
 
    scope   {kind:'world'} | {kind:'country', cc:[...]} | {kind:'airport', codes:[...]}
@@ -158,8 +195,28 @@ var Events = (function () {
     return m.ids.length ? { id: m.ids[0], v: m.v } : null;
   }
 
+  /* A pop-up is seeded from the airline, so two carriers standing on the
+     same apron are not offered the same job. An airline is a uuid online
+     and a name locally, so the seed folds the characters of whichever it
+     is through the same hash the world uses. aerovia.airline_seed() does
+     this character for character. */
+  function airlineSeed(key) {
+    var h = 0x9e3779b1 >>> 0, s = String(key);
+    for (var i = 0; i < s.length; i++) h = Sim.hash32((h ^ s.charCodeAt(i)) >>> 0);
+    return h >>> 0;
+  }
+
+  var KIND_BY_ID = {};
+  POPUP_KINDS.forEach(function (k) { KIND_BY_ID[k.id] = k; });
+
   return {
     VERSION: EVENT_CALENDAR_VERSION,
+    POPUP: {
+      enabled: POPUP_ENABLED, windowMs: POPUP_WINDOW_MS, lifeMs: POPUP_LIFE_MS,
+      chance: POPUP_CHANCE, premium: POPUP_PREMIUM, premiumMin: POPUP_PREMIUM_MIN,
+      kinds: POPUP_KINDS, kindById: KIND_BY_ID
+    },
+    airlineSeed: airlineSeed,
     CAPS: EVENT_CAPS,
     MIN_DAYS: EVENT_MIN_DAYS, MAX_DAYS: EVENT_MAX_DAYS, MAX_OVERLAP: EVENT_MAX_OVERLAP,
     all: EVENTS, byId: BY_ID,

@@ -345,6 +345,82 @@ var Sim = (function () {
     return o;
   }
 
+  /* ---- POP-UP EVENTS (stage E1, see docs/EVENTS_DESIGN.md) ----------
+     One short-lived job offered to one airline. Stored no more than the
+     slot board is: an id says which airline and which window, and both
+     sides regenerate the rest from the seed.
+
+     Where it leaves from is NOT in the seed. The seed decides what the
+     job is; the origin is any airport where that airline actually has an
+     aircraft, which the server checks against its own fleet rows. So the
+     choice of origin is presentation, and the eligibility check is the
+     real rule — a client that asks for an airport it has nobody at gets
+     nothing, however the id was built.
+     Mirrored in aerovia.popup(). */
+
+  function popupWindowOf(t) { return Math.floor(t / Events.POPUP.windowMs); }
+
+  function popupSeed(key, win) {
+    return (Math.imul(Events.airlineSeed(key), 0x85ebca77) ^ Math.imul(win, 0xc2b2ae3d)) >>> 0;
+  }
+
+  function buildPopup(key, win, code, home, t) {
+    var A = AIRPORT_BY_CODE[code];
+    if (!A) return null;
+    var seed = popupSeed(key, win);
+    if (rnd(seed ^ 0x0e01) >= Events.POPUP.chance) return null;        // a quiet window
+    var kinds = Events.POPUP.kinds;
+    var kind = kinds[Math.floor(rnd(seed ^ 0x0e02) * kinds.length) % kinds.length];
+    var list = jobsNear(A), B;
+    if (kind.pool === 'home') B = AIRPORT_BY_CODE[home];
+    else if (kind.pool === 0) B = AIRPORTS[aiCityIndex(seed ^ 0x0e03, 2)];
+    else B = list[Math.floor(rnd(seed ^ 0x0e04) * Math.min(kind.pool, list.length))];
+    if (!B || B === A || gcDistance(A, B) < MIN_HOP) B = list[0];
+    if (!B) return null;
+    var dist = gcDistance(A, B);
+
+    /* The premium, and the ceiling on it. premiumMin..premium is the
+       range, the kind's lift scales it down, and the cap is applied
+       again afterwards because a cap you only apply to the input is not
+       a cap. */
+    var span = Events.POPUP.premium - Events.POPUP.premiumMin;
+    var premium = Math.min(Events.POPUP.premium,
+      (Events.POPUP.premiumMin + rnd(seed ^ 0x0e05) * span) * kind.lift);
+
+    var open = win * Events.POPUP.windowMs + Math.floor(rnd(seed ^ 0x0e06) * Events.POPUP.windowMs * 0.5);
+    var cong = congestion(t)[pairKey(A, B)] || 0;
+
+    return {
+      id: 'p' + win, win: win, popup: true, kind: kind.id, title: kind.title, blurb: kind.blurb,
+      A: A, B: B, dist: Math.round(dist), cargo: !!kind.cargo, want: wantFor(dist, !!kind.cargo),
+      load: 0.62 + rnd(seed ^ 0x0e07) * 0.33, cong: cong, mult: 1 / (1 + 0.055 * cong),
+      congDrop: Math.round((1 - 1 / (1 + 0.055 * cong)) * 100),
+      premium: premium, urgency: 1 + premium, urgent: true,
+      openAt: open, expiresAt: open + Events.POPUP.lifeMs, rivalAt: Infinity, rival: ''
+    };
+  }
+
+  /* The pop-up on offer right now, or null. Returns nothing at all while
+     the stage flag is off, which is how E1 ships dark. */
+  function popupFor(s, t) {
+    if (!Events.POPUP.enabled) return null;
+    var key = s.airlineId || ('local:' + s.carrier), win = popupWindowOf(t);
+    if (s.claims['p' + win] || (s.popupsDeclined || {})['p' + win]) return null;
+    /* Offered from wherever an aircraft of yours is standing, nearest the
+       seed's choice. An aircraft in the air is not standing anywhere. */
+    var at = [];
+    s.fleet.forEach(function (a) {
+      if (!onFlight(s, a.id) && !nextUp(s, a.id)) at.push(whereIs(s, a).code);
+    });
+    at = at.filter(function (c, i) { return at.indexOf(c) === i; }).sort();
+    if (!at.length) return null;
+    var pick = at[Math.floor(rnd(popupSeed(key, win) ^ 0x0e08) * at.length) % at.length];
+    var o = buildPopup(key, win, pick, s.home, t);
+    if (!o || t < o.openAt || t >= o.expiresAt) return null;
+    o.state = 'open';
+    return o;
+  }
+
   /* Revenue for flying offer `o` with aircraft type `ty`.
      A bigger aircraft earns more, but only up to what the job is worth. */
   function grossFor(o, ty) {
@@ -858,6 +934,7 @@ var Sim = (function () {
     AI_COUNT:AI_COUNT, aiState:aiState, aiCarrier:aiCarrier,
     NPC_FLEET:NPC_FLEET, npc:npc, npcOf:npcOf, npcList:npcList, setNpcs:setNpcs, flown:flown,
     board:board, buildOffer:buildOffer, windowOf:windowOf, closesAt:closesAt, congestion:congestion, pairKey:pairKey,
+    buildPopup:buildPopup, popupFor:popupFor, popupWindowOf:popupWindowOf, popupSeed:popupSeed,
     WINDOW_MS:WINDOW_MS, OFFERS_PER_AIRPORT:OFFERS_PER_AIRPORT, MAX_FERRY:MAX_FERRY, MIN_HOP:MIN_HOP,
     firstHops:firstHops, whereIs:whereIs, quote:quote, unfit:unfit, isFree:isFree,
     load:load, hasSave:hasSave, freshSave:freshSave, save:save, reset:reset, resolve:resolve,

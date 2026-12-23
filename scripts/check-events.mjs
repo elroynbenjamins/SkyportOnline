@@ -18,10 +18,17 @@ const here = dirname(fileURLToPath(import.meta.url));
 const read = (...p) => readFileSync(join(here, '..', ...p), 'utf8');
 
 const sandbox = {};
-new Function('g', read('src', 'data.js') + '\n g.AIRPORTS=AIRPORTS; g.AIRPORT_BY_CODE=AIRPORT_BY_CODE;')(sandbox);
+new Function('g', read('src', 'data.js') +
+  '\n g.AIRPORTS=AIRPORTS; g.AIRPORT_BY_CODE=AIRPORT_BY_CODE; g.AIRCRAFT=AIRCRAFT; g.START_CASH=START_CASH;' +
+  'g.AC_BY_ID=AC_BY_ID; g.BUILDINGS=BUILDINGS; g.BLD_BY_ID=BLD_BY_ID; g.LAND_PRICES=LAND_PRICES; g.LOT_BUILDINGS=LOT_BUILDINGS;' +
+  'g.LOT_BY_ID=LOT_BY_ID; g.HOTEL_HOURS=HOTEL_HOURS; g.CONTRACT_TIERS=CONTRACT_TIERS; g.CLIENTS=CLIENTS; g.NPCS=NPCS;' +
+  'g.NPC_MIN=NPC_MIN; g.CONTRACT_GATE=CONTRACT_GATE; g.CONTRACT_MAX=CONTRACT_MAX;' +
+  'g.CARRIER_A=CARRIER_A; g.CARRIER_B=CARRIER_B; g.CARRIER_C=CARRIER_C;')(sandbox);
 Object.assign(globalThis, sandbox);
 new Function(read('src', 'events.js') +
   '\nglobalThis.Events = Events; globalThis.EVENTS = EVENTS; globalThis.EVENT_CALENDAR_VERSION = EVENT_CALENDAR_VERSION;')();
+globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+new Function(read('src', 'sim.js') + '\nglobalThis.Sim = Sim;')();
 
 let fails = 0;
 const fail = (msg) => { console.log(`FAIL  ${msg}`); fails++; };
@@ -158,6 +165,84 @@ const atEnd = Events.modifiers(anyAirport, 'pax', Date.parse('2030-01-09T00:00:0
 check(atEnd.ids.length === 0, 'the window is half-open: an event is over at its end instant');
 Events.all.length = 0;
 saved.forEach((e) => Events.all.push(e));
+
+/* ---- 4. pop-up events (stage E1) ---- */
+
+const P = Events.POPUP;
+check(P.enabled === false, 'stage E1: pop-ups are not live yet');
+
+/* The constants the SQL generator reads back. Same crude mirror test as
+   the calendar: it only has to notice one side moving. */
+const popSql = read('supabase', 'migrations', '0014_popups.sql');
+for (const [name, js] of [['popup_window_ms', P.windowMs], ['popup_life_ms', P.lifeMs]]) {
+  const m = new RegExp(`${name}\\(\\) returns bigint\\s+language sql immutable parallel safe as \\$\\$ select \\(([^)]+)\\)::bigint`).exec(popSql);
+  check(m && eval(m[1]) === js, `${name} matches SQL (js=${js} sql=${m ? m[1] : 'missing'})`);
+}
+for (const [name, js] of [['popup_chance', P.chance], ['popup_premium_max', P.premium], ['popup_premium_min', P.premiumMin]]) {
+  const m = new RegExp(`${name}\\(\\) returns numeric\\s+language sql immutable parallel safe as \\$\\$ select ([0-9.]+)`).exec(popSql);
+  check(m && Number(m[1]) === js, `${name} matches SQL (js=${js} sql=${m ? m[1] : 'missing'})`);
+}
+const sqlKinds = /popup_kind\(i int\)[\s\S]*?array\[([^\]]+)\]/.exec(popSql);
+check(sqlKinds && sqlKinds[1].replace(/'/g, '').split(',').join(',') === P.kinds.map((k) => k.id).join(','),
+  'pop-up kinds are in the same order in SQL');
+for (const k of P.kinds) {
+  const pool = k.pool === 'home' ? -1 : k.pool;
+  check(new RegExp(`when '${k.id}' then ${pool}\\b`).test(popSql.replace(/\s+/g, ' ')),
+    `kind ${k.id}: pool ${pool} matches SQL`);
+  check(new RegExp(`when '${k.id}' then ${k.lift.toFixed(2)}`).test(popSql.replace(/\s+/g, ' ')),
+    `kind ${k.id}: lift ${k.lift} matches SQL`);
+}
+
+/* Behaviour. Sample across airlines, windows and origins: anything that
+   only shows up for one seed is the bug worth catching. */
+const keys = ['9f2c4d1e-7a3b-4c55-9e10-2b7d6f8a1c03', 'local:Westermaat', 'local:Kestrel Air'];
+const codes = ['AMS', 'KEF', 'FCO', 'PPT', 'LHR'];
+let made = 0, tried = 0, worstPremium = 0, shortest = Infinity;
+const byKey = {};
+for (const key of keys) {
+  byKey[key] = new Set();
+  for (let win = 1000; win < 1240; win++) {
+    for (const code of codes) {
+      tried++;
+      const o = Sim.buildPopup(key, win, code, 'AMS', 0);
+      if (!o) continue;
+      made++;
+      byKey[key].add(`${win}:${o.kind}:${o.B.code}`);
+      worstPremium = Math.max(worstPremium, o.premium);
+      shortest = Math.min(shortest, o.dist);
+      if (o.id !== 'p' + win) fail(`${key} ${win} ${code}: id is ${o.id}`);
+      if (o.A.code !== code) fail(`${key} ${win} ${code}: left from ${o.A.code}`);
+      if (o.B.code === code) fail(`${key} ${win} ${code}: flies to itself`);
+      if (o.expiresAt !== o.openAt + P.lifeMs) fail(`${key} ${win} ${code}: wrong expiry`);
+      if (o.openAt < win * P.windowMs || o.openAt >= (win + 1) * P.windowMs) fail(`${key} ${win} ${code}: opens outside its window`);
+      if (o.urgency !== 1 + o.premium) fail(`${key} ${win} ${code}: premium not applied as urgency`);
+    }
+  }
+}
+check(made > 0, `generator produced ${made} pop-ups from ${tried} attempts`);
+check(worstPremium <= P.premium, `premium never exceeds the ${P.premium} ceiling (worst ${worstPremium.toFixed(3)})`);
+check(shortest >= Sim.MIN_HOP, `no pop-up shorter than the minimum hop (shortest ${shortest} km)`);
+
+const rate = made / tried;
+check(Math.abs(rate - P.chance) < 0.08,
+  `roughly ${Math.round(P.chance * 100)}% of windows hold one (measured ${Math.round(rate * 100)}%)`);
+
+const a = Sim.buildPopup(keys[0], 1234, 'AMS', 'AMS', 0);
+const b = Sim.buildPopup(keys[0], 1234, 'AMS', 'AMS', 0);
+check(JSON.stringify(a) === JSON.stringify(b), 'same airline, window and airport give the identical job');
+const jobsOf = (k) => [...byKey[k]].sort().join('|');
+const shared = [...byKey[keys[0]]].filter((j) => byKey[keys[1]].has(j)).length;
+check(jobsOf(keys[0]) !== jobsOf(keys[1]) && shared < byKey[keys[0]].size / 2,
+  `two airlines on the same apron are offered different jobs (${shared} of ${byKey[keys[0]].size} coincide)`);
+
+/* Positioning deals fly toward base — the one kind whose destination is
+   not seeded, and the one that would quietly break if home went missing. */
+let positioning = 0;
+for (let win = 1000; win < 1400; win++) {
+  const o = Sim.buildPopup(keys[0], win, 'FCO', 'AMS', 0);
+  if (o && o.kind === 'positioning') { positioning++; if (o.B.code !== 'AMS') fail(`positioning deal at FCO goes to ${o.B.code}, not home`); }
+}
+check(positioning > 0, `positioning deals point at base (${positioning} sampled)`);
 
 console.log(fails ? `\n${fails} event calendar failure(s)` : '\nall event calendar checks passed');
 process.exit(fails ? 1 : 0);

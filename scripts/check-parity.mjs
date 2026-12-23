@@ -15,7 +15,10 @@ const sandbox = {};
 new Function('g', readFileSync(join(here, '..', 'src', 'data.js'), 'utf8') +
   '\n g.AIRPORTS=AIRPORTS; g.AIRPORT_BY_CODE=AIRPORT_BY_CODE; g.AIRCRAFT=AIRCRAFT; g.START_CASH=START_CASH;' +
   'g.AC_BY_ID=AC_BY_ID; g.BUILDINGS=BUILDINGS; g.BLD_BY_ID=BLD_BY_ID; g.LAND_PRICES=LAND_PRICES; g.LOT_BUILDINGS=LOT_BUILDINGS; g.LOT_BY_ID=LOT_BY_ID; g.HOTEL_HOURS=HOTEL_HOURS; g.CONTRACT_TIERS=CONTRACT_TIERS; g.CLIENTS=CLIENTS; g.NPCS=NPCS; g.NPC_MIN=NPC_MIN; g.CONTRACT_GATE=CONTRACT_GATE; g.CONTRACT_MAX=CONTRACT_MAX;' +
-  'g.CARRIER_A=CARRIER_A; g.CARRIER_B=CARRIER_B; g.CARRIER_C=CARRIER_C;')(sandbox);
+  'g.CARRIER_A=CARRIER_A; g.CARRIER_B=CARRIER_B; g.CARRIER_C=CARRIER_C;' +
+  'g.CREW_GATE=CREW_GATE; g.CREW_POOL=CREW_POOL; g.CREW_WINDOW_H=CREW_WINDOW_H; g.CREW_STARS=CREW_STARS;' +
+  'g.CREW_COURSES=CREW_COURSES; g.CREW_ROLES=CREW_ROLES; g.CREW_BY_ROLE=CREW_BY_ROLE; g.CREW_COURSE_BY_ID=CREW_COURSE_BY_ID;' +
+  'g.CREW_FIRST=CREW_FIRST; g.CREW_LAST=CREW_LAST;')(sandbox);
 Object.assign(globalThis, sandbox);
 globalThis.localStorage = { getItem: () => null, setItem(){}, removeItem(){} };
 new Function(readFileSync(join(here, '..', 'src', 'sim.js'), 'utf8') + '\nglobalThis.Sim = Sim;')();
@@ -83,6 +86,29 @@ const cw = Sim.contractWin(), slots = Sim.CONTRACT_SLOTS.length;
 const pgc = sql(`select string_agg(concat_ws(' ', c.contract_id, c.from_code, c.to_code, c.dist_km, c.cargo, c.want_type, c.tier, c.client, c.bonus), ',' order by i) from generate_series(0, ${AIRPORTS.length * slots - 1}) i, lateral aerovia.contract(${cw}, i) c`).split(',');
 check('contracts posted', AIRPORTS.length * slots, pgc.length);
 pgc.forEach((p, i) => { const c = Sim.buildContract(cw, i), j = [c.id, c.from, c.to, c.dist, c.cargo ? 't' : 'f', c.want, c.tier, c.client, c.bonus * 100].join(' '); if (j !== p) check('contract', j, p); });
+// 6b. personnel: the rules, then the six people looking for work in a window
+check('crew limits', [CREW_GATE, CREW_POOL, CREW_WINDOW_H * 3600000].join(' '),
+  sql("select concat_ws(' ', aerovia.crew_gate(), aerovia.crew_pool(), aerovia.crew_window_ms())"));
+check('crew stars', CREW_STARS.join(' '),
+  sql("select string_agg(aerovia.crew_star_xp(i)::text, ' ' order by i) from generate_series(1, 5) i"));
+for (const k of CREW_COURSES) check(`course ${k.id}`, [k.hours, k.cost, k.xp, k.star].join(' '),
+  sql(`select concat_ws(' ', aerovia.crew_course('${k.id}', 'hours')::float8, aerovia.crew_course('${k.id}', 'cost')::float8,`
+    + ` aerovia.crew_course('${k.id}', 'xp')::float8, aerovia.crew_course('${k.id}', 'star')::float8)`));
+for (const r of CREW_ROLES) check(`course names for ${r.id}`, CREW_COURSES.map((k) => k.names[r.id]).join('|'),
+  sql(`select string_agg(aerovia.crew_course_name(id, '${r.id}'), '|') from unnest(array['refresh','rating','command']) id`));
+check('crew name lists', [CREW_FIRST.length, CREW_LAST.length].join(' '),
+  sql("select concat_ws(' ', aerovia.crew_names(), aerovia.crew_names())"));
+for (const i of [0, 1, 17, 47]) check(`crew name ${i}`, [CREW_FIRST[i], CREW_LAST[i]].join(' '),
+  sql(`select concat_ws(' ', aerovia.crew_first(${i}), aerovia.crew_last(${i}))`));
+for (const win of [Sim.crewWin(), Sim.crewWin() + 1, 1, 90000]) {
+  const pgk = sql(`select string_agg(concat_ws(' ', k.candidate_id, k.role, k.name, k.age, k.xp), ',' order by i)`
+    + ` from generate_series(0, ${CREW_POOL - 1}) i, lateral aerovia.candidate(${win}, i) k`).split(',');
+  check(`candidates in window ${win}`, CREW_POOL, pgk.length);
+  pgk.forEach((row, i) => {
+    const c = Sim.candidate(win, i), j = [c.id, c.role, c.name, c.age, c.xp].join(' ');
+    if (j !== row) check('candidate', j, row);
+  });
+}
 // 7. computer airlines: the list, and which jobs they take at a few sizes of it
 check('computer airlines', NPCS.map((n) => n.join('@')).join('|'), sql("select string_agg(name || '@' || home, '|' order by idx) from aerovia.npcs"));
 for (const n of [NPCS.length, 37, NPC_MIN]) {

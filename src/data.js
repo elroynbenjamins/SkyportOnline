@@ -334,3 +334,76 @@ const NPCS = [
 const CARRIER_A = ['Nord','Mer','Alta','Vela','Cir','Bal','Hal','Sor','Tram','Kest','Lind','Oriel','Pel','Varn','Astra','Juno','Corv','Dal','Fen','Ryk','Sval','Tyr','Mistral','Civet','Hálo','Brann','Skov','Ulven','Granit','Perla'];
 const CARRIER_B = ['kap','idian','via','mar','rus','tic','cyon','en','ontana','rel','en','le','ican','er','l','o','id','mar','wick','ka','bard','os','','','','','','','',''];
 const CARRIER_C = ['Air','Airways','Air Cargo','Aviation','Jet','Air Service','Air Charter','Airlines','Air Freight','Wings'];
+
+/* ---------------------------------------------------------------------
+   Personnel. Pilots and cabin crew are assigned to an aircraft, mechanics
+   work in your hangar. They are people, not multipliers: this first pass
+   gives them names, experience and training, and changes no fare, cost,
+   flight time or XP anywhere in the game. Bonuses are a later pass, and
+   the budget for them is in docs/PERSONNEL.md.
+
+   Salaries, recruitment fees and rest rules are deliberately absent: an
+   airline should never come back from a night away to find it in debt.
+   Mirrored in 0013_personnel.sql. */
+const CREW_GATE = 3;                     // level you can start recruiting
+const CREW_ROLES = [
+  { id:'pilot', name:'Pilot',      many:'Pilots',      where:'aircraft', what:'Flies the aircraft they are assigned to.' },
+  { id:'cabin', name:'Cabin crew', many:'Cabin crew',  where:'aircraft', what:'Looks after the passengers on board.' },
+  { id:'mech',  name:'Mechanic',   many:'Mechanics',   where:'hangar',   what:'Keeps the whole fleet airworthy from your hangar.' }
+];
+const CREW_BY_ROLE = {}; CREW_ROLES.forEach(function (r) { CREW_BY_ROLE[r.id] = r; });
+/* Experience for one star, two stars, and so on. A short hop is worth
+   around 30, so the top of the ladder is a career, not an afternoon. */
+const CREW_STARS = [0, 180, 600, 1500, 3200];
+/* What each star is called. The rank is the star, said out loud: it is
+   derived, never stored, and carries no authority of its own. */
+const CREW_RANKS = {
+  pilot: ['First officer', 'Senior first officer', 'Captain', 'Senior captain', 'Training captain'],
+  cabin: ['Cabin crew', 'Senior cabin crew', 'Purser', 'Senior purser', 'Cabin service manager'],
+  mech:  ['Mechanic', 'Technician', 'Senior technician', 'Licensed engineer', 'Chief engineer']
+};
+/* Courses. hours are game hours, so an hour of training is a minute of
+   yours, and it finishes whether or not the page is open. Each person may
+   take each course once: money buys a head start, never a career. */
+const CREW_COURSES = [
+  { id:'refresh', hours:6,  cost:4000,  xp:140,  star:1,
+    names:{ pilot:'Simulator refresher', cabin:'Service refresher', mech:'Toolroom refresher' },
+    blurb:'A few days going back over the basics.' },
+  { id:'rating',  hours:20, cost:18000, xp:460,  star:2,
+    names:{ pilot:'Type rating', cabin:'Purser course', mech:'Avionics course' },
+    blurb:'A full course, and a line in their licence.' },
+  { id:'command', hours:48, cost:65000, xp:1150, star:3,
+    names:{ pilot:'Command course', cabin:'Cabin manager course', mech:'Chief engineer course' },
+    blurb:'The long one. Only for seniors.' }
+];
+const CREW_COURSE_BY_ID = {}; CREW_COURSES.forEach(function (c) { CREW_COURSE_BY_ID[c.id] = c; });
+/* Six people look for work at your airport in every window, and a new six
+   arrive when it rolls over. 12 game-hours, so twelve real minutes. */
+const CREW_WINDOW_H = 12, CREW_POOL = 6;
+const CREW_FIRST = [
+  'Lena','Tomas','Ines','Mikko','Sanne','Bram','Nadia','Otto','Clara','Yusuf','Hanne','Pieter',
+  'Elif','Johan','Maja','Ravi','Sofie','Lars','Amara','Niels','Greta','Milan','Aisha','Stefan',
+  'Rosa','Kasper','Noor','Viktor','Edda','Joaquin','Fenna','Dmitri','Keiko','Samir','Thandi','Mateo',
+  'Anouk','Hiro','Priya','Luka','Zara','Emeka','Camila','Jonas','Mei','Andrés','Freya','Omar'
+];
+const CREW_LAST = [
+  'Hartog','Vermeer','Lindqvist','Okonkwo','Bakker','Ferreira','Novak','Laurens','Haddad','Mertens',
+  'Sorokin','Delacroix','Visser','Kowalski','Rinaldi','Nyman','Abebe','Castellano','Dahl','Petrov',
+  'Moreau','Jansen','Varga','Oosten','Leclerc','Weiss','Serrano','Tamm','Boateng','Rijkaard',
+  'Halvorsen','Marchetti','Nakamura','Costa','Mwangi','Adeyemi','Kaur','Tanaka','Silva','Okafor',
+  'Berg','Duarte','Fontaine','Iversen','Mahmoud','Reyes','Svensson','Lindholm'
+];
+/* Where somebody comes from and what they did before. Both are read off
+   their name, so they cost nothing to store and never need the server to
+   agree about them. Flavour only; no rule anywhere reads these. */
+const CREW_PAST = {
+  pilot: ['Flew mail runs in the far north.', 'Came up through a flying club.', 'Spent six years on freighters.',
+          'Trained on floatplanes.', 'Taught cadets before this.', 'Grew up at the end of a runway.',
+          'Back in the air after a decade away.', 'Knows every short strip in the region.'],
+  cabin: ['Speaks four languages.', 'Came over from the cruise ships.', 'Worked long-haul premium cabins.',
+          'Trained as a nurse first.', 'Has flown with three carriers.', 'The calmest person in a diversion.',
+          'Keeps the galley like a kitchen.', 'Learned the job on holiday charters.'],
+  mech:  ['Turboprop specialist.', 'Years of it on avionics.', 'Rebuilds a warbird at weekends.',
+          'Came from a heavy maintenance base.', 'Can hear a bad bearing.', 'Keeps a hand-written logbook.',
+          'Trained in the air force.', 'Never signs anything off in a hurry.']
+};

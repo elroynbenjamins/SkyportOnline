@@ -96,6 +96,7 @@ src/start.js  first run: name an airline, pick its city on the map
 src/prefs.js  this player's settings, units, sounds, play time
 src/accounts.js statistics, logbook and the ranking
 src/contracts.js the contracts screen
+src/crew.js     the people: roster, recruitment and courses
 src/settings.js the settings screen, with backup and restore
 src/drop.js     the drop-down menu, in place of the browser’s own
 src/ui.js     map, jobs, fleet and airport
@@ -112,6 +113,7 @@ supabase/migrations/
   0010_lots.sql        land across the road, and what is built on it
   0011_contracts.sql   contracts with a deadline, and reputation per client
   0012_computer_airlines.sql  computer airlines that take jobs while players are few
+  0013_personnel.sql   pilots, cabin crew and mechanics, and what they learn
 ```
 
 ## The three things worth stealing

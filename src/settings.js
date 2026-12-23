@@ -18,9 +18,10 @@ var Settings = (function () {
       ['saver', 'Save battery', 'Draws less often, so movement looks less smooth.']
     ]],
     ['Map', [
+      ['weather', 'Weather at your airport', 'Rain, snow and mist to look at. It does not change your flights.'],
       ['sky', 'Day and night', '', [['real', 'Moves with the clock'], ['day', 'Always day'], ['night', 'Always night']]],
       ['others', 'Other aircraft', '', [['all', 'Everyone'], ['players', 'Airlines only'], ['none', 'Nobody']]],
-      ['lights', 'City lights', ''], ['routes', 'Routes of other aircraft', 'Shown once you zoom in.'], ['labels', 'City names', '']
+      ['lights', 'City lights', ''], ['routes', 'Routes of other aircraft', 'Shown once you zoom in.'], ['labels', 'City names', ''], ['visited', 'Places you have flown', 'Marks every airport in your stamp book.']
     ]],
     ['Playing', [
       ['confirm', 'Ask before I spend', 'Buying and upgrading take a second click.'],
@@ -52,12 +53,17 @@ var Settings = (function () {
     groups.push('<section><h2>Getting started</h2><div class="set"><div><b>First flight walkthrough</b><small>Resume or replay the guided tour. Your airline stays as it is.</small></div><button class="quiet" data-do="guide">Open guide</button></div></section>');
     groups.push('<section><h2>Your airline</h2>' +
       '<form class="set tall" id="setName"><label for="setNameIn"><b>Name</b></label><div class="line"><input id="setNameIn" maxlength="32" autocomplete="off" value="' + ui.esc(S.carrier) + '"><button class="btn">Rename</button></div></form>' +
+      (S.color ? '<div class="set tall"><div><b id="setPaintL">Colour</b><small>On your aircraft, your airport and the ranking.</small></div><div class="paints" id="setPaint" role="radiogroup" aria-labelledby="setPaintL">' + Start.paints(S.color) + '</div></div>' : '') +
       (remote ? '<div class="set"><div><b>Account</b><small id="setWho">Checking…</small></div></div><div class="line"><button class="btn" data-do="claim" hidden>Save this airline</button><button class="quiet" data-do="out">Sign out</button></div>'
         : '<div class="set"><div><b>Backup</b><small>This airline is kept in this browser only. A backup file lets you move it or bring it back.</small></div></div>' +
           '<div class="line"><button class="quiet" data-do="save">Download backup</button><button class="quiet" data-do="load">Restore backup</button><input type="file" id="setFile" accept="application/json,.json" hidden></div>' +
           '<div class="set"><div><b>Start over</b><small>Deletes ' + ui.esc(S.carrier) + ' and founds a new airline.</small></div><button class="quiet danger" data-do="reset">Start over</button></div>') + '</section>');
     root.querySelector('#setBody').innerHTML = '<div class="sets">' + groups.join('') + '</div>';
     Drop.wire(root);
+    var paint = root.querySelector('#setPaint');
+    if (paint) Start.wirePaints(paint, function (id) {
+      Store.paint(id).then(function () { hooks.changed('color'); }).catch(function (x) { ui.toast(x.message, 'bad'); render(); });
+    });
     if (remote) Store.auth.user().then(function (u) {
       var who = root.querySelector('#setWho'); if (!u || !who) return;
       who.textContent = u.is_anonymous ? 'You are playing as a guest. Only this browser can open this airline.' : u.email || 'Signed in';
@@ -88,22 +94,24 @@ var Settings = (function () {
     var entry = function (e) {
       return e && num(e.at) && num(e.n) && (e.kind === 'flight'
         ? reg(e.ac) && [e.pay, e.cost, e.dist, e.dur].every(num) && (e.from === undefined || (port(e.from) && port(e.to)))
-        : ['purchase', 'upgrade', 'grant', 'lot', 'rent', 'refund', 'contract'].indexOf(e.kind) >= 0 && num(e.amount));
+        : ['purchase', 'upgrade', 'grant', 'lot', 'rent', 'refund', 'contract', 'service', 'sale'].indexOf(e.kind) >= 0 && num(e.amount));
     };
     var ok = s && s.v === 1 && typeof s.carrier === 'string' && s.carrier.length >= 1 && s.carrier.length <= 40 && port(s.home) && num(s.cash) && num(s.xp) && num(s.seenAt) && num(s.nextReg) &&
       s.buildings && BUILDINGS.every(function (b) { var l = s.buildings[b.id]; return l >= 1 && l <= b.levels.length && l % 1 === 0; }) &&
       (!s.lots || (Array.isArray(s.lots) && s.lots.length <= Sim.LOTS && s.lots.every(function (l, i) {
         return !l || (l.b === undefined ? !Object.keys(l).length : Object.prototype.hasOwnProperty.call(LOT_BY_ID, l.b) && (l.lv === 1 || l.lv === 2 || l.lv === 3) && num(l.at) &&
           !s.lots.some(function (m, j) { return j < i && m && m.b === l.b; })); }))) &&
-      Array.isArray(s.fleet) && s.fleet.length && s.fleet.every(function (a) { return a && reg(a.id) && AC_BY_ID[a.type] && num(a.freeAt) && port(a.at); }) &&
+      Array.isArray(s.fleet) && s.fleet.length && s.fleet.every(function (a) { return a && reg(a.id) && AC_BY_ID[a.type] && num(a.freeAt) && port(a.at) && (a.cond === undefined || (num(a.cond) && a.cond >= 0 && a.cond <= 100 && num(a.hours) && a.hours >= 0)) && (a.careAt === undefined || num(a.careAt)); }) &&
+      (s.used === undefined || (Array.isArray(s.used) && s.used.every(function (x) { return /^\d+:\d+$/.test(x); }))) &&
       Array.isArray(s.flights) && s.flights.every(function (f) {
-        return f && /^(\d+:\d+|k\d+:\d+:\d+)$/.test(f.id) && (f.contract === undefined || /^\d+:\d+$/.test(f.contract)) && reg(f.acId) && port(f.from) && port(f.to) && (!f.ferryFrom || port(f.ferryFrom)) && [f.dist, f.departAt, f.arriveAt, f.pay, f.cost].every(num); }) &&
+        return f && /^(\d+:\d+|k\d+:\d+:\d+|h[A-Z0-9]+:\d+)$/.test(f.id) && (f.contract === undefined || /^\d+:\d+$/.test(f.contract)) && reg(f.acId) && port(f.from) && port(f.to) && (!f.ferryFrom || port(f.ferryFrom)) && [f.dist, f.departAt, f.arriveAt, f.pay, f.cost].every(num); }) &&
       (!s.contracts || (Array.isArray(s.contracts) && s.contracts.length <= CONTRACT_MAX && s.contracts.every(function (c) {
         return c && /^\d+:\d+$/.test(c.id) && port(c.from) && port(c.to) && CONTRACT_TIERS[c.tier] && CLIENTS[c.client] && num(c.tier) && num(c.client) && typeof c.cargo === 'boolean' &&
           Object.prototype.hasOwnProperty.call(AC_BY_ID, c.want) && [c.dist, c.done, c.n, c.until, c.bonus].every(num); }) &&
         s.reps && typeof s.reps === 'object' && Object.keys(s.reps).every(function (k) { return CLIENTS[k] && num(s.reps[k]); }) &&
         Array.isArray(s.signed) && s.signed.every(function (x) { return typeof x === 'string'; }) && [s.kept, s.broken].every(function (x) { return x === undefined || num(x); }))) &&
-      (s.flown === undefined || num(s.flown)) &&
+      (s.flown === undefined || num(s.flown)) && (s.color === undefined || PAINTS.some(function (p) { return p.id === s.color; })) &&
+      (s.seen === undefined || (s.seen && typeof s.seen === 'object' && Object.keys(s.seen).every(function (c) { return port(c) && s.seen[c] && num(s.seen[c].n) && num(s.seen[c].at); }))) &&
       s.claims && typeof s.claims === 'object' && (!s.book || (Array.isArray(s.book) && s.book.every(entry) && Array.isArray(s.log) && s.log.every(entry) && num(s.bookSince)));
     if (!ok) throw new Error('bad');
     return s;

@@ -45,7 +45,8 @@ var Accounts = (function () {
       if (x.at < from) return;
       if (x.kind !== 'flight') {
         cat(x.kind, x.n, Math.abs(x.amount));
-        if (x.amount < 0) t.invested -= x.amount;
+        if (x.kind === 'service') { var k = 0; while (k < r.n - 1 && x.at >= e[k + 1]) k++; t.steps[k].down -= x.amount; t.costs -= x.amount; }
+        else if (x.amount < 0) t.invested -= x.amount;
         return;
       }
       var fee = x.fee || 0, s = 0; while (s < r.n - 1 && x.at >= e[s + 1]) s++;
@@ -92,8 +93,8 @@ var Accounts = (function () {
     return '<svg width="' + W + '" height="' + Ht + '" viewBox="0 0 ' + W + ' ' + Ht + '" role="img" aria-label="Income, running costs and profit from flying. The same numbers are in the table below.">' + h + '</svg>';
   }
 
-  var IN = { passengers: ['Passenger flights', 'flight'], freight: ['Freight flights', 'flight'], contract: ['Contract bonuses', 'contract'], rent: ['Hotel', 'collection'], refund: ['Buildings torn down', ''], grant: ['Starting money', ''] };
-  var OUT = { running: ['Fuel and fees', 'flight'], fee: ['Scheduler commission', 'flight'],
+  var IN = { passengers: ['Passenger flights', 'flight'], freight: ['Freight flights', 'flight'], contract: ['Contract bonuses', 'contract'], rent: ['Hotel', 'collection'], sale: ['Aircraft sold', 'aircraft'], refund: ['Buildings torn down', ''], grant: ['Starting money', ''] };
+  var OUT = { running: ['Fuel and fees', 'flight'], fee: ['Scheduler commission', 'flight'], service: ['Looking after aircraft', 'service'],
               purchase: ['Aircraft bought', 'aircraft'], upgrade: ['Building upgrades', 'upgrade'], lot: ['Land and what stands on it', 'payment'] };
   function book(title, names, cats) {
     var sum = 0, keys = Object.keys(names).filter(function (k) { if (cats[k]) sum += cats[k].v; return cats[k]; });
@@ -153,7 +154,7 @@ var Accounts = (function () {
       var fl = e.kind === 'flight', v = fl ? e.pay - e.cost - (e.fee || 0) : e.amount;
       var A = fl && AIRPORT_BY_CODE[e.from], B = fl && AIRPORT_BY_CODE[e.to];
       var what = fl ? e.ac + ' flew ' + (e.cargo ? 'freight' : 'passengers') + ' from ' + (A ? A.city : e.from) + ' to ' + (B ? B.city : e.to)
-        : e.kind === 'lot' || e.kind === 'rent' || e.kind === 'refund' || e.kind === 'contract' ? e.what : e.kind === 'purchase' ? 'Bought ' + e.what : e.kind === 'upgrade' ? 'Upgraded ' + String(e.what).replace(' → ', ' to ') : 'Starting money';
+        : e.kind === 'lot' || e.kind === 'rent' || e.kind === 'refund' || e.kind === 'contract' ? e.what : e.kind === 'service' ? 'Serviced ' + e.what : e.kind === 'sale' ? 'Sold ' + e.what : e.kind === 'purchase' ? 'Bought ' + e.what : e.kind === 'upgrade' ? 'Upgraded ' + String(e.what).replace(' → ', ' to ') : 'Starting money';
       var more = fl ? Prefs.dist(e.dist) + (e.ferry ? ', after ' + Prefs.dist(e.ferry) + ' empty' : '') + (e.by === 'scheduler' ? ', planned by a scheduler' : '') : '';
       h += '<li class="' + e.kind + '"><time>' + time(e.at) + '</time><div><b>' + ui.esc(what) + '</b>' + (more ? '<small>' + more + '</small>' : '') + '</div><span class="' + (v < 0 ? 'bad' : 'good') + '">' + (v > 0 ? '+' : '') + ui.money(v) + '</span></li>';
     });
@@ -168,15 +169,17 @@ var Accounts = (function () {
     var mine = ranks.some(function (r) { return r.id === me; });
     return '<div class="wide"><table class="rank"><thead><tr><th>Airline</th><th>Level</th><th>Experience</th><th>Aircraft</th><th>Flights</th></tr></thead><tbody>' + ranks.map(function (r, i) {
       var home = AIRPORT_BY_CODE[r.home];
-      return '<tr' + (r.id === me ? ' class="me"' : '') + '><th><i>' + (i + 1) + '</i><b>' + ui.esc(r.name) + '</b><small>' + ui.esc(home ? home.city : r.home) + '</small></th><td>' + r.level + '</td><td>' + ui.num(r.xp) + '</td><td>' + ui.num(r.fleet_size) + '</td><td>' + ui.num(r.flights_flown) + '</td></tr>';
+      return '<tr' + (r.id === me ? ' class="me"' : '') + '><th><i>' + (i + 1) + '</i><em class="dab" style="background:' + paintOf(r.color).hex + '"></em><b>' + ui.esc(r.name) + '</b><small>' + ui.esc(home ? home.city : r.home) + '</small></th><td>' + r.level + '</td><td>' + ui.num(r.xp) + '</td><td>' + ui.num(r.fleet_size) + '</td><td>' + ui.num(r.flights_flown) + '</td></tr>';
     }).join('') + '</tbody></table></div><p class="dim">' + (mine ? '' : 'You are not in the top 100 yet. ') + 'Nobody can see how much money another airline has.</p>';
   }
 
   function render(S) {
     var box = root.querySelector('#accBody'), W = Math.max(300, box.clientWidth - 2 * parseFloat(getComputedStyle(box).paddingLeft));
     root.querySelector('#accRange').hidden = tab !== 'stats';
-    ['stats', 'log', 'rank'].forEach(function (k) { root.querySelector('[data-acc=' + k + ']').setAttribute('aria-pressed', tab === k); });
+    ['stats', 'stamps', 'log', 'rank'].forEach(function (k) { root.querySelector('[data-acc=' + k + ']').setAttribute('aria-pressed', tab === k); });
     Object.keys(RANGES).forEach(function (k) { root.querySelector('[data-range=' + k + ']').setAttribute('aria-pressed', range === k); });
+    if (tab === 'stamps') { drawn = ''; Stamps.render(box, ui, function () { return S; }); return; }
+    Stamps.forget();
     var h = tab === 'rank' ? ranking(S) : !data ? '<p class="empty">' + (failed ? 'Your accounts could not be loaded. Trying again shortly.' : 'Adding up your accounts…') + '</p>' : tab === 'stats' ? stats(S, W) : logbook();
     if (h === drawn) return;
     var open = box.querySelector('details[open]'), hov = box.querySelector('.hit.on');
@@ -202,6 +205,7 @@ var Accounts = (function () {
     if (!now && key === dataFor && Date.now() - asked < (Store.isRemote ? 15000 : 3000)) return;
     asked = Date.now(); if (RANGES[range].n && key !== dataFor && Store.isRemote) data = tab === 'log' ? data : null;
     dataFor = key;
+    if (tab === 'stamps') { Stamps.refresh().then(function () { if (tab === 'stamps') render(S); }); render(S); return; }
     if (tab === 'rank') {
       Store.ranking().then(function (r) { ranks = r; failed = false; if (tab === 'rank') render(S); }).catch(function () { failed = true; render(S); });
       render(S); return;
@@ -213,10 +217,11 @@ var Accounts = (function () {
     render(S);
   }
 
-  function wire(el, helpers, state) {
-    root = el; ui = helpers;
+  var onPlace;
+  function wire(el, helpers, state, showPlace) {
+    root = el; ui = helpers; onPlace = showPlace;
     root.addEventListener('click', function (e) {
-      var b = e.target.closest('button'); if (!b) return;
+      var b = e.target.closest('button'); if (!b || (tab === 'stamps' && Stamps.press(b, onPlace))) return;
       if (b.dataset.range) range = b.dataset.range; else if (b.dataset.acc) tab = b.dataset.acc; else return;
       root.querySelector('#accBody').scrollTop = 0; refresh(state(), true);
     });
@@ -225,5 +230,5 @@ var Accounts = (function () {
     root.querySelector('#accRange').innerHTML = Object.keys(RANGES).map(function (k) { return '<button data-range="' + k + '">' + RANGES[k].name + '</button>'; }).join('');
     window.addEventListener('resize', function () { if (!root.hidden) { drawn = ''; render(state()); } });
   }
-  return { wire: wire, refresh: refresh };
+  return { wire: wire, refresh: refresh, open: function (t) { tab = t; } };
 })();

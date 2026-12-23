@@ -26,7 +26,7 @@ var Auth = (function () {
     });
   }
   function show() { el('authWrap').hidden = false; }
-  function hide() { el('authWrap').hidden = true; }
+  function hide() { el('authWrap').hidden = true; if (stopMap) stopMap(); stopMap = null; }
 
   function say(msg, kind) {
     var n = el('authMsg');
@@ -63,7 +63,12 @@ var Auth = (function () {
 
   /* ---- panels -------------------------------------------------- */
 
+  /* Signing in happens in front of the living world; claiming an airline in
+     front of the game that is already running. */
+  var stopMap = null;
   function setPanel(which) {
+    el('authMap').hidden = which !== 'gate';
+    if (which === 'gate' && !stopMap) { show(); stopMap = Start.backdrop(el('authMap')); }
     ['gate', 'claim'].forEach(function (p) {
       el('auth-' + p).hidden = (p !== which);
     });
@@ -94,8 +99,8 @@ var Auth = (function () {
       if (j && j.airline) { hide(); onReady(); return; }
       return Store.auth.airports().then(function (codes) {
         hide();
-        return Start.open({ codes: codes, found: function (name, home) {
-          return Store.auth.found(name, home).catch(function (e) { throw new Error(human(e)); });
+        return Start.open({ codes: codes, found: function (name, home, color) {
+          return Store.auth.found(name, home, color).catch(function (e) { throw new Error(human(e)); });
         } });
       }).then(onReady);
     });
@@ -150,7 +155,7 @@ var Auth = (function () {
     Store.auth.claimEmail(email, pass).then(function (r) {
       lock(false);
       if (r && r.needsConfirm) {
-        say('Almost there — confirm the address from the email we sent.', 'good');
+        say('Almost there. Confirm the address in the email we sent you.', 'good');
       } else {
         say('Saved. You can sign in with that email from any browser.', 'good');
         setTimeout(function () { hide(); onReady(); }, 1400);

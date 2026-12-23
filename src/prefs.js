@@ -9,7 +9,7 @@ var Prefs = (function () {
   var p = {
     radius: 300, sort: 'rate', flip: false, wide: false, mobileWide: true,                                  // the job list
     theme: 'system', units: 'km', open: 'jobs', saver: false,
-    sky: 'real', lights: true, routes: true, labels: true, others: 'all',
+    sky: 'real', weather: true, lights: true, routes: true, labels: true, visited: false, others: 'all',
     msgFly: true, confirm: false, notify: false,
     sound: false, volume: 0.5, sndLand: true, sndFly: true, sndBuy: true
   };

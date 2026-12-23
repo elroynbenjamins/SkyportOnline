@@ -21,7 +21,7 @@ var Contracts = (function () {
     for (i = 0; i < T.legs; i++) pips += '<i class="' + (i < c.done ? 'done' : i < c.done + out ? 'out' : '') + '"></i>';
     var all = S.fleet.map(function (a) { return Sim.contractQuote(S, c, a); });
     var can = all.filter(function (q) { return !q.no; }).sort(function (a, b) { return b.net / b.dur - a.net / a.dur; });
-    var why = { booked: 'Your aircraft all have a next flight already.', far: 'None of your aircraft is close enough. They can fly up to ' + Prefs.dist(Sim.MAX_FERRY) + ' empty to get there.',
+    var why = { grounded: 'Your aircraft needs a service first.', booked: 'Your aircraft all have a next flight already.', far: 'None of your aircraft is close enough. They can fly up to ' + Prefs.dist(Sim.MAX_FERRY) + ' empty to get there.',
       range: 'None of your free aircraft can fly this far.', shed: 'Freight needs a cargo shed. Upgrade it at your airport.', hold: 'None of your free aircraft can carry freight.', seats: 'None of your free aircraft has seats.',
       deadline: 'There is not enough time left for another flight.', full: 'Every flight is booked. They only have to land.' };
     var no = all.length ? all[0].no : 'range';

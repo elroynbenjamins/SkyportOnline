@@ -2,7 +2,8 @@
    app.css — light panels floating on a living map.
 
    Colour does three jobs and no others: yellow is a pick-up (the airport
-   gate sign), green is yours or money earned, ink is everything you press.
+   gate sign), green is money earned, ink is everything you press. What is
+   yours wears the colour you picked, in --livery.
    ===================================================================== */
 :root{
   --ink:#14283c; --ink-2:#4a6076; --ink-3:#647a8f;
@@ -67,7 +68,7 @@ h1,h2,h3{line-height:1.2; letter-spacing:-.015em; text-wrap:balance}
 .top-bar>*{pointer-events:auto}
 .float{background:var(--paper); box-shadow:var(--shadow)}
 .brand{justify-self:start; display:flex; align-items:center; gap:11px; padding:7px 18px 7px 8px; border-radius:99px; max-width:100%}
-.brand svg{flex:none; width:36px; height:36px; padding:7px; border-radius:99px; background:var(--own); fill:#fff}
+.brand svg{flex:none; width:36px; height:36px; padding:7px; border-radius:99px; background:var(--livery,var(--own)); fill:#fff}
 .brand b{display:block; font-weight:800; line-height:1.15; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .brand small{display:block; font-size:13px; line-height:1.2; color:var(--ink-2)}
 .tabs{display:flex; gap:2px; padding:5px; border-radius:99px}
@@ -92,7 +93,7 @@ h1,h2,h3{line-height:1.2; letter-spacing:-.015em; text-wrap:balance}
 /* ---------- panels ---------- */
 .panel{position:fixed; z-index:10; left:var(--edge); top:84px; bottom:var(--edge); width:396px; display:flex; flex-direction:column; border-radius:22px; overflow:hidden}
 .panel header{padding:20px 20px 14px; display:grid; grid-template-columns:minmax(0,1fr); gap:12px; border-bottom:1px solid var(--line)}
-.panel header .seg button{padding-inline:4px}
+.panel header .seg button{padding-inline:4px} #panel-accounts header .seg button{padding-inline:11px}
 .panel .title{display:flex; align-items:baseline; justify-content:space-between; gap:12px}
 .panel h1{font-size:25px; font-weight:800}
 .panel .title span{font-size:14px; color:var(--ink-2)}
@@ -118,6 +119,7 @@ h1,h2,h3{line-height:1.2; letter-spacing:-.015em; text-wrap:balance}
 
 .job{position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 18px; padding:14px 20px 15px; transition:background .15s}
 .job+.job{border-top:1px solid var(--line)}
+.facts em:not(:empty){display:block}
 .job.lit{background:var(--lit)}
 .go{display:grid; grid-template-columns:auto minmax(24px,1fr) auto; gap:4px 10px; align-items:center}
 .sign{padding:2px 8px; border-radius:6px; background:var(--sign); color:#14283c; font-size:17px; font-weight:800; letter-spacing:.01em}
@@ -152,7 +154,7 @@ h1,h2,h3{line-height:1.2; letter-spacing:-.015em; text-wrap:balance}
 .plane .state{margin:4px 0 10px; color:var(--ink); font-weight:600}
 .plane .state.ready,.plane .state.air{color:var(--good)}
 .plane .btn,.plane .quiet{padding:8px 16px; font-size:14px}
-.plane .then{margin:-6px 0 10px} .acts{display:flex; flex-wrap:wrap; gap:6px}
+.plane .acts :is(.btn,.quiet){padding-inline:12px} .plane .then{margin:-6px 0 10px} .acts{display:flex; flex-wrap:wrap; gap:6px}
 .plane.no .photo{opacity:.5}
 
 /* ---------- full pages: accounts, settings ---------- */
@@ -184,7 +186,7 @@ h1,h2,h3{line-height:1.2; letter-spacing:-.015em; text-wrap:balance}
 .cat span{font-weight:700} .cat .bar{grid-column:1 / -1} .cat .bar i{background:var(--ink)} .cat small{font-size:13px; color:var(--ink-2)}
 .total{display:flex; justify-content:space-between; margin-top:auto; padding-top:12px; border-top:2px solid var(--ink); font-weight:800}
 .wide{overflow-x:auto}
-.page table{width:100%; border-collapse:collapse; font-size:14px; white-space:nowrap}
+.page table{width:100%; border-collapse:separate; border-spacing:0; font-size:14px; white-space:nowrap}
 .page th,.page td{padding:11px 0 11px 18px; text-align:right; border-bottom:1px solid var(--line); font-weight:500}
 .page th:first-child{padding-left:0; text-align:left; position:sticky; left:0; background:var(--paper)} .page thead th{font-weight:600; color:var(--ink-2); padding-block:6px}
 tbody th b{font-weight:800; margin-right:9px} tbody th small{font-size:13px; color:var(--ink-2)} td .bar{width:76px; height:4px; margin:4px 0 0 auto}
@@ -242,7 +244,17 @@ tbody th b{font-weight:800; margin-right:9px} tbody th small{font-size:13px; col
 .trips .then{color:var(--ink-2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .trips em{font-style:normal; color:var(--ink-2)}
 .trips .idle{width:auto; background:var(--sign); color:#14283c; display:flex; align-items:center; gap:14px; padding:14px 18px}
+.trips .idle[data-sick]{background:var(--ink); color:var(--paper)}
 .trips .idle span{font-weight:700; text-decoration:underline; text-underline-offset:3px}
+
+/* ---------- the card for a new level, and for something told once ---------- */
+.levelup{position:fixed; z-index:13; left:calc(396px + var(--edge) * 2); bottom:var(--edge); width:312px; padding:18px 20px 20px; border-radius:20px; display:grid; gap:8px}
+[data-mode=map] .levelup{left:var(--edge)}
+[data-mode=airport] .levelup{left:var(--edge); top:160px; bottom:auto}
+.levelup h3{font-size:19px; font-weight:800} .levelup p{font-size:14px; line-height:1.5; color:var(--ink-2)}
+.levelup .btn{justify-self:start; margin-top:6px}
+.levelup .x{position:absolute; right:8px; top:8px; width:36px; height:36px; border-radius:99px}
+.levelup ul{margin:4px 0 2px; padding:0; list-style:none; display:grid; gap:8px; font-size:14px; line-height:1.4} .levelup li b{display:block}
 
 /* ---------- home airport ---------- */
 .local{position:fixed; left:calc(var(--edge) + 8px); top:88px; pointer-events:none; color:#fff; text-shadow:0 1px 10px #14283c99}
@@ -273,6 +285,43 @@ tbody th b{font-weight:800; margin-right:9px} tbody th small{font-size:13px; col
 .detail li small{flex:none; font-size:13px; color:var(--ink-2); max-width:120px; text-align:right} .detail li.on span{font-weight:800}
 
 /* ---------- messages ---------- */
+/* ---- the colour of an airline ---- */
+.paints{display:flex; flex-wrap:wrap; gap:8px} .fld .paints{padding:2px 0}
+.paints button{width:34px; height:34px; border-radius:99px; box-shadow:inset 0 0 0 1px #ffffff2e; transition:transform .15s var(--ease)} .paints button:hover{transform:scale(1.08)}
+.paints [aria-checked=true]{box-shadow:0 0 0 2.5px var(--paper),0 0 0 5px var(--ink)}
+.dab{display:inline-block; width:11px; height:11px; border-radius:99px; margin-right:9px; box-shadow:inset 0 0 0 1px #ffffff40}
+
+/* ---- the stamp book ---- */
+.book{grid-template-columns:auto auto 1fr; gap:36px; align-items:end} .goal .bar{display:block; margin:12px 0 6px}
+.parts{margin:26px 0 20px; width:max-content; max-width:100%; overflow-x:auto; scrollbar-width:none}
+.stamps{display:grid; grid-template-columns:repeat(auto-fill,minmax(148px,1fr)); gap:14px 12px; grid-auto-flow:dense}
+.stamp{position:relative; padding:10px; border-radius:18px; text-align:center; transition:background .15s} .stamp:hover,.stamp[aria-expanded=true]{background:var(--tint)}
+.stamp svg{display:block; width:100%; max-width:180px; margin:auto; overflow:visible; transform:rotate(var(--tilt)); fill:none; stroke:var(--rail); stroke-width:2; stroke-dasharray:4 4}
+.stamp .thin{stroke-width:0} .stamp text{fill:var(--ink-2); stroke:none; text-anchor:middle; font-weight:700; letter-spacing:.01em} .stamp .small{font-size:11px; font-weight:600} .stamp .jet{display:none}
+.stamp.won svg{stroke:var(--ink-c); stroke-width:2.6; stroke-dasharray:none} .stamp.won .thin{stroke-width:1} .stamp.won text,.stamp.won .jet{fill:var(--ink-c); stroke:none; display:block} .stamp.won text{font-weight:800} .stamp.won .small{font-weight:700}
+[data-theme=dark] .stamp.won svg{filter:brightness(1.75) saturate(.85)}
+.stamp small{display:block; margin-top:2px; font-size:13px; color:var(--ink-2)}
+.visa{grid-column:1 / -1; padding:18px 20px; border-radius:18px; background:var(--tint)} .visa ul{margin:10px 0 0; padding:0; list-style:none; display:grid; grid-template-columns:repeat(auto-fill,minmax(270px,1fr)); gap:0 28px}
+.visa li{display:grid; grid-template-columns:1fr auto; gap:0 12px; align-items:center; padding:9px 0; border-top:1px solid var(--line)} .visa li b{font-weight:600; color:var(--ink-2)} .visa .on b{font-weight:800; color:var(--ink)}
+.visa li span{grid-row:2; font-size:13.5px; color:var(--ink-2)} .visa .quiet{grid-row:1 / 3; grid-column:2; padding:7px 14px; font-size:14px; background:var(--soft)}
+
+/* ---- a new level ---- */
+[data-mode=accounts] .levelup,[data-mode=contracts] .levelup{left:auto; right:var(--edge)}
+.rank-up{display:flex; align-items:center; gap:13px; padding-right:36px} .rank-up b{flex:none; display:grid; place-items:center; width:48px; height:48px; border-radius:99px; background:var(--livery,var(--own)); color:#fff; font-size:21px; font-weight:800; animation:pop .5s var(--ease)}
+@keyframes pop{from{transform:scale(.4)}}
+
+/* ---- how an aircraft is doing ---- */
+.cond{display:grid; gap:6px; font-size:14px} .cond span{display:flex; justify-content:space-between} .cond em{font-style:normal; font-weight:700}
+.cond .bar{position:relative; height:8px} .cond .bar i{background:var(--ink)} .cond:is(.is-poor,.is-grounded) .bar i{background:var(--bad)} .cond:is(.is-poor,.is-grounded) b{color:var(--bad)}
+.cond .bar::after{content:''; position:absolute; inset:0; background:linear-gradient(var(--paper),var(--paper)) 40% 0/2px 100% no-repeat,linear-gradient(var(--paper),var(--paper)) 70% 0/2px 100% no-repeat}
+.care{display:grid; gap:10px; padding:16px; border-radius:16px; background:var(--tint)} .care p{font-size:14px; color:var(--ink-2)} .care p b{color:var(--ink)} .care :is(.quiet,.btn:disabled){background:var(--soft)} .detail .care .acts>*{width:100%}
+.plane>:is(.care,.cond){grid-column:1 / -1; margin-left:8px} .plane div>.cond{margin:8px 0} .note{padding:14px 20px; font-size:14px; color:var(--ink-2)} .note b{color:var(--ink)}
+
+/* ---- one aircraft on the apron, and advice on a building ---- */
+.doing{display:grid; gap:7px; padding:14px 16px; border-radius:16px; background:var(--tint)} .doing b{font-size:17px; font-weight:800} .doing small{font-size:14px; color:var(--ink-2)} .doing .bar{display:block; background:var(--soft)}
+.worth{font-size:14px; line-height:1.5; color:var(--ink-2)}
+#localSky{display:block}
+
 .toast{position:fixed; z-index:70; left:50%; top:88px; transform:translate(-50%,-12px); padding:12px 20px; border-radius:99px; background:var(--ink); color:var(--paper); font-weight:700; opacity:0; pointer-events:none; transition:opacity .2s,transform .3s var(--ease); max-width:calc(100vw - 32px); width:max-content}
 .toast.show{opacity:1; transform:translate(-50%,0)} .toast.good{background:var(--own); color:#fff} .toast.bad{background:#c43d2b; color:#fff}
 .modal{position:fixed; inset:0; z-index:80; display:grid; place-items:center; padding:20px; background:#14283c80}
@@ -284,8 +333,9 @@ tbody th b{font-weight:800; margin-right:9px} tbody th small{font-size:13px; col
 .fld span{display:block; margin-bottom:5px; font-size:14px; font-weight:600; color:var(--ink-2)}
 .fld input{width:100%; padding:12px 15px; border:1.5px solid var(--rail); border-radius:13px; background:var(--field); font-size:16px}
 .fld input::placeholder{color:var(--ink-3)} .fld input:focus{border-color:var(--ink); outline:none; box-shadow:0 0 0 3px #14283c1f}
-.authwrap{position:fixed; inset:0; z-index:60; display:grid; place-items:center; padding:24px; overflow:auto; background:linear-gradient(#7fb9d6,#cfe6ee)}
-.authcard{width:min(410px,100%); padding:30px; border-radius:26px; background:var(--paper); box-shadow:var(--shadow)}
+.authwrap{position:fixed; inset:0; z-index:60; display:grid; place-items:center; padding:24px; overflow:auto; background:#14283c66}
+.authmap{position:fixed; inset:0; overflow:hidden; background:var(--sky); pointer-events:none}
+.authcard{position:relative; width:min(410px,100%); padding:30px; border-radius:26px; background:var(--paper); box-shadow:var(--shadow)}
 .authbrand{display:flex; align-items:center; gap:10px; margin-bottom:20px; font-size:18px; font-weight:800}
 .authbrand svg{width:36px; height:36px; padding:7px; border-radius:99px; background:var(--own)} .authbrand path{fill:#fff}
 .authcard h2{font-size:26px; font-weight:800; margin-bottom:4px} .authsub{margin-bottom:20px; color:var(--ink-2)}
@@ -372,17 +422,23 @@ tbody th b{font-weight:800; margin-right:9px} tbody th small{font-size:13px; col
   [data-mode=jobs] .trips,[data-mode=fleet] .trips{bottom:auto; top:64px; right:52px; margin:0; padding:0 10px 30px}
   [data-mode=jobs] .trips button,[data-mode=fleet] .trips button{width:210px; padding:8px 13px}
   .sel{left:10px; right:10px; width:auto; bottom:152px} [data-mode=jobs] .sel,[data-mode=fleet] .sel{bottom:calc(60dvh + 8px)}
+  .guide h3{font-size:17px} .guide p{line-height:1.4} .sel:not([hidden])~.guide{display:none}
   .local{top:66px; left:16px} .local b{font-size:26px}
   .detail{inset:auto 0 60px; width:auto; max-height:calc(42dvh - 60px); padding:16px; gap:10px; border-radius:0}
-  .detail:not(.land)>:is(p:first-of-type,h2){display:none} .detail.land h2{font-size:20px} .now{padding:0 0 10px; border-top:0}
+  .detail:not(.land,.craft)>:is(p:first-of-type,h2){display:none} .detail:is(.land,.craft) h2{font-size:20px} .detail.craft>p{margin-top:-8px}
+  #panel-accounts .title{flex-wrap:wrap} #panel-accounts header .seg{width:100%} #panel-accounts header .seg button{padding-inline:4px}
+  .figs.book{grid-template-columns:auto 1fr; gap:18px 34px} .figs.book>:first-child{grid-column:auto} .book .goal{grid-column:1 / -1} .stamps{grid-template-columns:repeat(auto-fill,minmax(136px,1fr))} .paints{justify-content:space-between; gap:4px; max-width:340px; flex-wrap:nowrap}
+  body .levelup{inset:auto 10px 70px; width:auto; max-height:70dvh; overflow:auto} .levelup ul{grid-template-columns:1fr 1fr; gap:10px 14px} .now{padding:0 0 10px; border-top:0}
+  .plane{grid-template-columns:112px 1fr; padding-inline:10px 16px} .photo{height:84px}
   .dock{left:0; right:0; bottom:42dvh; justify-content:flex-start} .dock>div{width:100%; border-radius:22px 22px 0 0; box-shadow:none}
   .dock button{min-width:104px}
-  .startmap{inset:0 0 auto; height:34dvh} .startbox{inset:31dvh 0 0; width:auto; border-radius:24px 24px 0 0; padding:18px 18px 14px}
+  .authwrap{align-items:end; padding:130px 0 0} .authcard{width:100%; padding:22px 20px calc(22px + env(safe-area-inset-bottom)); border-radius:24px 24px 0 0}
+  .startmap{inset:0 0 auto; height:34dvh} .startbox{inset:min(31dvh,calc(100dvh - 515px)) 0 0; width:auto; border-radius:24px 24px 0 0; padding:18px 18px 14px}
   .startbox h1{font-size:22px} .startbox>p:first-of-type,.startbox .fine{display:none} .startlist{margin:0 -18px} .startlist button{padding-inline:18px}
   .fld{margin-bottom:9px} .startcity{margin:8px 0; min-height:42px}
   #noField{inset:30% 20px auto}
 }
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important; animation:none!important}}
 
 /* Getting started is a compact, non-modal coach. It never covers an action
    or requires an artificial economy transaction. Reserve its measured height. */

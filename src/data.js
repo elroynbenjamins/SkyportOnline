@@ -174,11 +174,24 @@ const AIRCRAFT = [
 const START_CASH = 100000;                 // euros; aerovia.start_cash() holds the same in cents
 const AC_BY_ID = {}; AIRCRAFT.forEach(function(a){ AC_BY_ID[a.id] = a; });
 
+/* Condition: 100 is as good as new. Flying wears an aircraft, faster once it
+   has hours behind it, and a service puts it right again. care is the price
+   of one missing point, at home and before the hangar has its say.
+   Mirrored in 0014_condition.sql. */
+const CARE = { do228:160, at72:460, dh8f:550, e190:1100, a20n:1500, b75f:1600, a333:2450 };
+const BANDS = [                            // the best first; fuel is what it burns extra
+  { id:'good',     name:'Good',     from:70, fuel:0 },
+  { id:'worn',     name:'Worn',     from:40, fuel:.08 },
+  { id:'poor',     name:'Poor',     from:15, fuel:.22 },
+  { id:'grounded', name:'Grounded', from:0,  fuel:.22 }
+];
+const USED_GATE = 3;                       // the level that opens the second-hand market
+
 /* Buildings at your home airport. Each level: cost, player level gate, effect. */
 const BUILDINGS = [
   { id:'office', name:'Office', blurb:'Home of your schedulers. They find flights for your aircraft on their own, even while you are offline.',
     levels:[
-      { cost:0,        gate:1,  label:'No scheduler — you plan every flight yourself' },
+      { cost:0,        gate:1,  label:'No scheduler, you plan every flight yourself' },
       { cost:120000,   gate:5,  label:'1 scheduler seat, 20% commission' },
       { cost:520000,   gate:8,  label:'3 scheduler seats, 16% commission' },
       { cost:1700000,  gate:11, label:'5 scheduler seats, 13% commission' },
@@ -194,13 +207,13 @@ const BUILDINGS = [
       { cost:3200000,  gate:12, label:'20 stands' },
       { cost:8500000,  gate:16, label:'32 stands' }
     ]},
-  { id:'hangar', name:'Hangar', blurb:'Line maintenance. A deeper hangar cuts the turnaround between flights.',
+  { id:'hangar', name:'Hangar', blurb:'Where your aircraft are looked after. A better hangar gets them away sooner after landing, and makes a service at home quicker and cheaper.',
     levels:[
       { cost:0,        gate:1,  label:'Turnaround 45 min' },
-      { cost:75000,    gate:3,  label:'Turnaround 35 min' },
-      { cost:380000,   gate:6,  label:'Turnaround 28 min' },
-      { cost:1400000,  gate:9,  label:'Turnaround 22 min' },
-      { cost:4200000,  gate:13, label:'Turnaround 18 min' }
+      { cost:75000,    gate:3,  label:'Turnaround 35 min, service 5% cheaper and 15% quicker' },
+      { cost:380000,   gate:6,  label:'Turnaround 28 min, service 10% cheaper and 30% quicker' },
+      { cost:1400000,  gate:9,  label:'Turnaround 22 min, service 15% cheaper and 40% quicker' },
+      { cost:4200000,  gate:13, label:'Turnaround 18 min, service 20% cheaper and 50% quicker' }
     ]},
   { id:'fuel', name:'Fuel farm', blurb:'Buy jet fuel in bulk and hold it. Cuts the fuel share of every flight you operate.',
     levels:[
@@ -306,6 +319,18 @@ const CLIENTS = [
   { name:'Kestrel Express',  what:'Parcels and freight', cargo:true },
   { name:'Silk & Sail',      what:'Tours and cruises' }
 ];
+
+/* What an airline can be painted in. Stored by name, never as a value, so
+   nothing another player sends can end up in a style. White lettering reads
+   on all of them, and none is the yellow of a pick-up. Names are mirrored
+   in 0013_identity.sql. */
+const PAINTS = [
+  { id:'green',  name:'Green',  hex:'#0a8558' }, { id:'teal',   name:'Teal',     hex:'#0b7a8a' },
+  { id:'blue',   name:'Blue',   hex:'#1f63c6' }, { id:'violet', name:'Violet',   hex:'#5a4fcf' },
+  { id:'plum',   name:'Plum',   hex:'#8a3fa6' }, { id:'rose',   name:'Rose',     hex:'#c2306b' },
+  { id:'red',    name:'Red',    hex:'#c0392b' }, { id:'slate',  name:'Graphite', hex:'#46535e' }
+];
+function paintOf(id) { return PAINTS.filter(function (p) { return p.id === id; })[0] || PAINTS[0]; }
 
 /* Computer airlines: they fill the world while there are few players. Online,
    one leaves for every active player, from the end of this list, until

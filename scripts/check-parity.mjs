@@ -14,7 +14,7 @@ if (!PSQL) { console.error('usage: check-parity.mjs "<psql command>"'); process.
 const sandbox = {};
 new Function('g', readFileSync(join(here, '..', 'src', 'data.js'), 'utf8') +
   '\n g.AIRPORTS=AIRPORTS; g.AIRPORT_BY_CODE=AIRPORT_BY_CODE; g.AIRCRAFT=AIRCRAFT; g.START_CASH=START_CASH;' +
-  'g.AC_BY_ID=AC_BY_ID; g.BUILDINGS=BUILDINGS; g.BLD_BY_ID=BLD_BY_ID; g.LAND_PRICES=LAND_PRICES; g.LOT_BUILDINGS=LOT_BUILDINGS; g.LOT_BY_ID=LOT_BY_ID; g.HOTEL_HOURS=HOTEL_HOURS; g.CONTRACT_TIERS=CONTRACT_TIERS; g.CLIENTS=CLIENTS; g.NPCS=NPCS; g.NPC_MIN=NPC_MIN; g.CONTRACT_GATE=CONTRACT_GATE; g.CONTRACT_MAX=CONTRACT_MAX;' +
+  'g.AC_BY_ID=AC_BY_ID; g.BUILDINGS=BUILDINGS; g.BLD_BY_ID=BLD_BY_ID; g.LAND_PRICES=LAND_PRICES; g.LOT_BUILDINGS=LOT_BUILDINGS; g.LOT_BY_ID=LOT_BY_ID; g.HOTEL_HOURS=HOTEL_HOURS; g.CONTRACT_TIERS=CONTRACT_TIERS; g.CLIENTS=CLIENTS; g.NPCS=NPCS; g.NPC_MIN=NPC_MIN; g.CARE=CARE; g.BANDS=BANDS; g.USED_GATE=USED_GATE; g.CONTRACT_GATE=CONTRACT_GATE; g.CONTRACT_MAX=CONTRACT_MAX;' +
   'g.CARRIER_A=CARRIER_A; g.CARRIER_B=CARRIER_B; g.CARRIER_C=CARRIER_C;')(sandbox);
 Object.assign(globalThis, sandbox);
 globalThis.localStorage = { getItem: () => null, setItem(){}, removeItem(){} };
@@ -94,11 +94,57 @@ for (const n of [NPCS.length, 37, NPC_MIN]) {
   j.forEach((x, i) => { if (x !== p[i]) check('taken', x, p[i]); });
 }
 Sim.setNpcs(NPCS.length);
+// 8. condition: the prices, what a service costs and takes, wear, and what is for sale
+check('care prices', AIRCRAFT.map((t) => CARE[t.id]).join(' '), sql(`select concat_ws(' ', ${AIRCRAFT.map((t) => `aerovia.care_price('${t.id}')`).join()})`));
+check('second-hand limits', [USED_GATE, Sim.USED_WINDOW].join(' '), sql("select concat_ws(' ', aerovia.used_gate(), aerovia.used_window_ms())"));
+for (const c of [100, 70, 69.99, 40, 39.99, 15, 14.99, 0]) check(`extra fuel at ${c}%`, Sim.band({ cond: c }).fuel, sql(`select aerovia.worn_fuel(${c})::float8`));
+for (const [type, cond, at, lvl] of [['do228', 61.37, 'AMS', 1], ['at72', 33.5, 'AMS', 3], ['a333', 12.08, 'AMS', 5], ['e190', 55.25, 'LHR', 2], ['do228', 48.9, 'INN', 4]]) {
+  const q = Sim.careQuote({ home: 'AMS', buildings: { hangar: lvl } }, { type, cond }, at);
+  check(`service ${type} ${cond}% at ${at}, hangar ${lvl}`, [q.cost * 100, Math.round(q.dur / Sim.TIME_SCALE)].join(' '),
+    sql(`select concat_ws(' ', cost, round(extract(epoch from dur) * 1000)) from aerovia.care_quote('${type}', ${cond}, '${at}', 'AMS', ${lvl})`));
+}
+const uw = Sim.usedWin(), pgu = sql(`select string_agg(concat_ws(' ', u.used_id, u.type_id, u.hours, u.cond, u.price), ',' order by i) from generate_series(0, ${AIRPORTS.length * 3 - 1}) i, lateral aerovia.used(${uw}, i) u`).split(',');
+check('second-hand aircraft', AIRPORTS.length * 3, pgu.length);
+pgu.forEach((p, i) => { const u = Sim.buildUsed(uw, i), j = [u.id, u.type, u.hours, u.cond, u.price].join(' '); if (j !== p) check('second-hand', j, p); });
+for (const [t, h, c] of [['do228', 0, 100], ['a20n', 1234.56, 47.31], ['b75f', 2600, 8.2]]) check(`value of ${t}`, Sim.valueOf(t, h, c), sql(`select aerovia.value_of('${t}', ${h}, ${c})`));
 // turnaround is a GAME-minute ladder; the server must return it as REAL time
 for (const [lvl, gameMin] of [[1, 45], [2, 35], [3, 28], [4, 22], [5, 18]]) {
   check(`turnaround(${lvl}) real seconds`,
     (gameMin * 60) / Sim.TIME_SCALE,
     sql(`select extract(epoch from aerovia.turnaround(${lvl}))::numeric(12,4)::float8`));
+}
+// 9. who may call what: a visitor who is not signed in gets these and no more
+//    (0015_signed_in_only.sql). A new function that forgets to close itself fails here.
+const OURS = "(n.nspname = 'aerovia' or (n.nspname = 'public' and left(p.proname, 8) = 'aerovia_'))";
+check('functions open to visitors', 'aerovia.level_of,aerovia.my_airline,public.aerovia_npc_count',
+  sql(`select string_agg(f, ',' order by f) from (select distinct n.nspname || '.' || p.proname f from pg_proc p join pg_namespace n on n.oid = p.pronamespace where ${OURS} and has_function_privilege('anon', p.oid, 'execute')) x`));
+check('functions closed to players', '',
+  sql(`select coalesce(string_agg(p.proname, ','), '') from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and left(p.proname, 8) = 'aerovia_' and not has_function_privilege('authenticated', p.oid, 'execute')`));
+// 10. what a scheduler would choose (0016_schedulers.sql, schedPick): the same jobs to choose
+//     from, and the same one first. The page counts in euros and the server in cents, so a job
+//     that earns next to nothing, or two that earn almost the same, may fall either way:
+//     those are left out of the comparison rather than called equal.
+{
+  const npcs = +sql('select aerovia.npc_count()'); Sim.setNpcs(npcs);
+  const S = { home: 'AKL', buildings: { office: 1, gates: 1, hangar: 1, fuel: 1, cargo: 2 }, lots: [], flights: [], claims: {}, fleet: [] };
+  let n = 0, firsts = 0;
+  for (const code of ['AMS', 'LIS', 'JFK', 'SIN', 'INN', 'GRU']) for (const [type, cond] of [['do228', 100], ['at72', 55], ['dh8f', 100], ['a20n', 30], ['e190', 9]])
+    for (const back of [0.1, 0.9, 3.4]) {
+      const at = Math.floor((w0 - back) * Sim.WINDOW_MS), ac = { id: 'WE101', type, cond, hours: 0, at: code, freeAt: at };
+      const js = Sim.schedPick(S, ac, at, true), sure = js.filter((x) => x.pay - x.cost > 3);
+      const pg = sql(`select coalesce(string_agg(offer_id || ' ' || (pay - cost), ',' order by ord), '') from aerovia.sched_pick(null, '${type}', ${cond}, '${code}', ${at}, 1, 2) with ordinality as t(offer_id, to_code, dist_km, cargo, pay, cost, worn, dur_s, ord)`)
+        .split(',').filter(Boolean).map((x) => x.split(' '));
+      const pgSure = pg.filter((x) => +x[1] > 300).map((x) => x[0]);
+      const same = sure.map((x) => x.o.id).sort().join() === pgSure.slice().sort().join() &&
+        sure.every((x) => { const p = pg.find((y) => y[0] === x.o.id); return p && Math.abs(+p[1] / 100 - (x.pay - x.cost)) <= 2; });
+      if (!same) check(`scheduler's choice at ${code} with ${type} at ${cond}%`, sure.map((x) => x.o.id + ' ' + (x.pay - x.cost)).join(), pg.map((x) => x[0] + ' ' + x[1] / 100).join());
+      const clear = sure.length < 2 || sure[0].worth > sure[1].worth * 1.005;
+      if (same && sure.length && clear) { firsts++; if (sure[0].o.id !== pgSure[0]) check(`scheduler's first choice at ${code} with ${type}`, sure[0].o.id, pgSure[0]); }
+      n += sure.length;
+    }
+  check('scheduler choices compared, some to choose from', true, n > 100 && firsts > 30);
+  console.log(`      ${n} jobs in 90 situations, ${firsts} first choices`);
+  Sim.setNpcs(NPCS.length);
 }
 console.log(fails ? `\n${fails} parity failure(s)` : '\nall parity checks passed');
 process.exit(fails ? 1 : 0);

@@ -94,7 +94,8 @@ var Accounts = (function () {
 
   var IN = { passengers: ['Passenger flights', 'flight'], freight: ['Freight flights', 'flight'], contract: ['Contract bonuses', 'contract'], rent: ['Hotel', 'collection'], refund: ['Buildings torn down', ''], grant: ['Starting money', ''] };
   var OUT = { running: ['Fuel and fees', 'flight'], fee: ['Scheduler commission', 'flight'],
-              purchase: ['Aircraft bought', 'aircraft'], upgrade: ['Building upgrades', 'upgrade'], lot: ['Land and what stands on it', 'payment'] };
+              purchase: ['Aircraft bought', 'aircraft'], upgrade: ['Building upgrades', 'upgrade'], lot: ['Land and what stands on it', 'payment'],
+              focus: ['Changed what the airline does', 'change'] };
   function book(title, names, cats) {
     var sum = 0, keys = Object.keys(names).filter(function (k) { if (cats[k]) sum += cats[k].v; return cats[k]; });
     keys.sort(function (a, b) { return cats[b].v - cats[a].v; });
@@ -153,7 +154,7 @@ var Accounts = (function () {
       var fl = e.kind === 'flight', v = fl ? e.pay - e.cost - (e.fee || 0) : e.amount;
       var A = fl && AIRPORT_BY_CODE[e.from], B = fl && AIRPORT_BY_CODE[e.to];
       var what = fl ? e.ac + ' flew ' + (e.cargo ? 'freight' : 'passengers') + ' from ' + (A ? A.city : e.from) + ' to ' + (B ? B.city : e.to)
-        : e.kind === 'lot' || e.kind === 'rent' || e.kind === 'refund' || e.kind === 'contract' ? e.what : e.kind === 'purchase' ? 'Bought ' + e.what : e.kind === 'upgrade' ? 'Upgraded ' + String(e.what).replace(' → ', ' to ') : 'Starting money';
+        : e.kind === 'lot' || e.kind === 'rent' || e.kind === 'refund' || e.kind === 'contract' || e.kind === 'focus' ? e.what : e.kind === 'purchase' ? 'Bought ' + e.what : e.kind === 'upgrade' ? 'Upgraded ' + String(e.what).replace(' → ', ' to ') : 'Starting money';
       var more = fl ? Prefs.dist(e.dist) + (e.ferry ? ', after ' + Prefs.dist(e.ferry) + ' empty' : '') + (e.by === 'scheduler' ? ', planned by a scheduler' : '') : '';
       h += '<li class="' + e.kind + '"><time>' + time(e.at) + '</time><div><b>' + ui.esc(what) + '</b>' + (more ? '<small>' + more + '</small>' : '') + '</div><span class="' + (v < 0 ? 'bad' : 'good') + '">' + (v > 0 ? '+' : '') + ui.money(v) + '</span></li>';
     });

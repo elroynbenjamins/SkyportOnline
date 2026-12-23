@@ -15,7 +15,9 @@ const sandbox = {};
 new Function('g', readFileSync(join(here, '..', 'src', 'data.js'), 'utf8') +
   '\n g.AIRPORTS=AIRPORTS; g.AIRPORT_BY_CODE=AIRPORT_BY_CODE; g.AIRCRAFT=AIRCRAFT; g.START_CASH=START_CASH;' +
   'g.AC_BY_ID=AC_BY_ID; g.BUILDINGS=BUILDINGS; g.BLD_BY_ID=BLD_BY_ID; g.LAND_PRICES=LAND_PRICES; g.LOT_BUILDINGS=LOT_BUILDINGS; g.LOT_BY_ID=LOT_BY_ID; g.HOTEL_HOURS=HOTEL_HOURS; g.CONTRACT_TIERS=CONTRACT_TIERS; g.CLIENTS=CLIENTS; g.NPCS=NPCS; g.NPC_MIN=NPC_MIN; g.CONTRACT_GATE=CONTRACT_GATE; g.CONTRACT_MAX=CONTRACT_MAX;' +
-  'g.CARRIER_A=CARRIER_A; g.CARRIER_B=CARRIER_B; g.CARRIER_C=CARRIER_C;')(sandbox);
+  'g.CARRIER_A=CARRIER_A; g.CARRIER_B=CARRIER_B; g.CARRIER_C=CARRIER_C;' +
+  'g.EVENTS=EVENTS; g.EVENT_BY_ID=EVENT_BY_ID; g.EVENT_LIVE=EVENT_LIVE; g.EVENT_STEP_H=EVENT_STEP_H;' +
+  'g.FOCUSES=FOCUSES; g.FOCUS_BY_ID=FOCUS_BY_ID; g.FOCUS_GATE=FOCUS_GATE; g.FOCUS_FEE=FOCUS_FEE; g.SHORT_KM=SHORT_KM; g.LONG_KM=LONG_KM;')(sandbox);
 Object.assign(globalThis, sandbox);
 globalThis.localStorage = { getItem: () => null, setItem(){}, removeItem(){} };
 new Function(readFileSync(join(here, '..', 'src', 'sim.js'), 'utf8') + '\nglobalThis.Sim = Sim;')();
@@ -94,6 +96,47 @@ for (const n of [NPCS.length, 37, NPC_MIN]) {
   j.forEach((x, i) => { if (x !== p[i]) check('taken', x, p[i]); });
 }
 Sim.setNpcs(NPCS.length);
+// 8. events: the kinds, then the ones running now, then what they do to a job
+check('event constants', [EVENT_LIVE, EVENT_STEP_H * 3600000, Sim.EVENT_MS].join(' '),
+  sql("select concat_ws(' ', aerovia.event_live(), aerovia.event_step_ms(), aerovia.event_ms())"));
+check('event kinds', EVENTS.map((e) => [e.id, e.pax, e.cargo, e.km, e.w].join('@')).join('|'),
+  sql("select string_agg(concat_ws('@', id, pax::float8, cargo::float8, km, weight), '|' order by ord) from aerovia.event_kinds"));
+{
+  const t = Sim.now(), first = Math.floor(t / Sim.EVENT_STEP) - Sim.EVENT_LIVE + 1;
+  const pge = sql(`select string_agg(concat_ws(' ', e.n, e.kind, e.at_code, round(e.power::numeric, 9), e.from_ms, e.to_ms), ',' order by e.n) from generate_series(${first}, ${first + Sim.EVENT_LIVE - 1}) i, lateral aerovia.event(i) e`).split(',');
+  const jse = [];
+  for (let n = first; n < first + Sim.EVENT_LIVE; n++) {
+    const e = Sim.buildEvent(n);
+    jse.push([e.n, e.kind.id, e.at.code, e.power.toFixed(9), e.from, e.to].join(' '));
+  }
+  check('events running', jse.length, pge.length);
+  jse.forEach((e, i) => { if (e !== pge[i]) check('event', e, pge[i]); });
+
+  // what they are worth on a job: every airport that an event reaches, both loads
+  const ms = Sim.windowOf(t) * Sim.WINDOW_MS;
+  const pairs = [];
+  Sim.eventsAt(ms).forEach((e) => {
+    const near = AIRPORTS.filter((a) => Sim.gcDistance(e.at, a) <= e.kind.km).slice(0, 3);
+    near.forEach((a) => { pairs.push([a.code, Sim.nearby(a, 1)[0].code, false]); pairs.push([a.code, Sim.nearby(a, 1)[0].code, true]); });
+  });
+  pairs.slice(0, 40).forEach(([from, to, cargo]) => {
+    const ev = Sim.eventFor(AIRPORT_BY_CODE[from], AIRPORT_BY_CODE[to], cargo, ms);
+    check(`event_mult ${from}-${to}${cargo ? ' freight' : ''}`, (ev ? ev.mult : 1).toFixed(9),
+      sql(`select round(aerovia.event_mult('${from}', '${to}', ${cargo}, ${ms})::numeric, 9)`));
+  });
+}
+// 9. what kind of airline: the list, its effects and what a change costs
+check('focus rules', [FOCUS_GATE, SHORT_KM, LONG_KM].join(' '),
+  sql("select concat_ws(' ', aerovia.focus_gate(), aerovia.short_km(), aerovia.long_km())"));
+check('focuses', FOCUSES.map((f) => f.id + '@' + f.name).join('|'),
+  sql("select string_agg(id || '@' || name, '|' order by ord) from aerovia.focuses"));
+for (const f of FOCUSES) {
+  check(`focus ${f.id}`, Object.keys(f.fx).sort().map((k) => k + '=' + f.fx[k]).join(' '),
+    sql(`select string_agg(key || '=' || v::float8, ' ' order by key) from aerovia.focus_effects where focus = '${f.id}'`));
+}
+for (const lvl of [1, 5, 12, 40]) {
+  check(`focus fee at level ${lvl}`, FOCUS_FEE * lvl * lvl * 100, sql(`select aerovia.focus_fee(${lvl})`));
+}
 // turnaround is a GAME-minute ladder; the server must return it as REAL time
 for (const [lvl, gameMin] of [[1, 45], [2, 35], [3, 28], [4, 22], [5, 18]]) {
   check(`turnaround(${lvl}) real seconds`,

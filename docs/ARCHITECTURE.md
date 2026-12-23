@@ -41,6 +41,34 @@ Finding the current leg is a solve, not a scan: given `t`, march forward
 from a phase-shifted anchor until the leg containing `t` is found. In
 practice that is 0–2 iterations because the previous leg is cached.
 
+## A world that is never the same twice
+
+Two things make one run read the board differently from the next, and both
+are the same trick again.
+
+**Events** — a trade fair, a cup final, fog, a runway dug up. Event number
+`n` opens at `n * EVENT_STEP` and runs for `EVENT_LIVE` steps, so exactly
+twelve are running at any moment and a new one starts every game hour. Its
+kind, its host airport and how hard it hits are a hash of `n`. An event
+moves the pay of every job that touches its host or anything within its
+reach, which is why the board near a trade fair is worth ferrying to and
+the board in the fog is not. Nothing is stored, nothing schedules them, and
+every player sees the same ones — `aerovia.event()` and
+`aerovia.event_mult()` reproduce `buildEvent()` and `eventFor()` exactly.
+Events never stack: the strongest one wins, and the oldest of equals, so
+two clients cannot disagree about a price.
+
+**Airline focus** — one choice per airline (regional feeder, freight,
+long haul, charter, training) that changes what the same job is worth to
+it: short legs pay a feeder more and a long-haul carrier less. It unlocks
+nothing, costs nothing to run, and is free the first time; changing later
+costs `25,000 x level²`. It is the one modifier that is not derived from
+the clock, so it lives on the airline row and in `aerovia.focus_pay()`.
+
+Both are priced where the money is decided — before rounding, inside
+`offer_pay()` for an event and after the lots for a focus — so what the
+page quotes is what the server pays.
+
 ## Why the hash had to change
 
 The first version used a hash with signed shifts and `Math.imul`.
@@ -103,6 +131,9 @@ security; writes exist only as `SECURITY DEFINER` functions.
   near your aircraft on every call. `aerovia.near` holds each airport's 60
   nearest so that stays in the tens of milliseconds; it has to be rebuilt
   (rerun `0008`) whenever airports are added, or the two boards drift.
+- An event is priced from the moment its offer was posted, not from now,
+  so a job's pay does not move while it sits on the board. Contracts are
+  an agreed price and no event touches them.
 - The first four jobs an airport posts are always short hops, three
   with passengers and one sometimes freight, so no aircraft can land somewhere and never find work again. Cities with
   fewer than two airports in reach of a first aircraft cannot be a start.

@@ -340,16 +340,130 @@ var Sim = (function () {
       id: win + ':' + idx, win: win, A: A, B: B, dist: Math.round(dist),
       cargo: cargo, want: want, load: load, cong: cong, mult: congMult,
       congDrop: Math.round((1 - congMult) * 100), urgent: urgency > 1, urgency: urgency,
-      openAt: open, rivalAt: rivalAt, rival: rivals[Math.floor(rnd(seed ^ 0x6666) * rivals.length)] || ''
+      openAt: open, rivalAt: rivalAt, rival: rivals[Math.floor(rnd(seed ^ 0x6666) * rivals.length)] || '',
+      event: eventFor(A, B, cargo, open)
     };
     return o;
+  }
+
+  /* ---- 5b. WHAT IS HAPPENING IN THE WORLD ------------------------------
+     Events are not stored and nothing schedules them. Event number n opens
+     at n * EVENT_STEP and runs for EVENT_LIVE steps, so exactly EVENT_LIVE
+     of them are running at any moment and a new one starts every step.
+     Which kind it is, where it lands and how hard it hits all fall out of a
+     hash of n — the same trick as the aircraft and the job board.
+
+     An event moves the pay of every job that touches its host airport or
+     anything within km of it, so the board near a trade fair is worth
+     flying to and the board in the fog is not. Mirrored in
+     aerovia.event() and aerovia.event_mult(). */
+
+  var EVENT_STEP = EVENT_STEP_H * 3600000;        // game ms between two starts
+  var EVENT_MS = EVENT_LIVE * EVENT_STEP;         // game ms one of them lasts
+  var EVENT_WEIGHT = 0;
+  EVENTS.forEach(function (e) { EVENT_WEIGHT += e.w; });
+
+  var eventCache = {};
+  function buildEvent(n) {
+    var c = eventCache[n];
+    if (c) return c;
+    var seed = (Math.imul(n, 0x9e3779b1) ^ 0x4b1d) >>> 0;
+    var r = rnd(seed ^ 0x2e45) * EVENT_WEIGHT, kind = EVENTS[EVENTS.length - 1];
+    for (var i = 0; i < EVENTS.length; i++) { r -= EVENTS[i].w; if (r <= 0) { kind = EVENTS[i]; break; } }
+    c = eventCache[n] = {
+      n: n, kind: kind, at: AIRPORTS[aiCityIndex(seed, 3)],
+      power: 0.80 + rnd(seed ^ 0x3d1f) * 0.50,
+      from: n * EVENT_STEP, to: n * EVENT_STEP + EVENT_MS, near: {}
+    };
+    return c;
+  }
+  /* The EVENT_LIVE events running at game time t, oldest first. */
+  function eventsAt(t) {
+    var last = Math.floor(t / EVENT_STEP), out = [];
+    for (var n = Math.max(0, last - EVENT_LIVE + 1); n <= last; n++) out.push(buildEvent(n));
+    if (out.length) {                               // only the live ones are worth keeping
+      var floor = out[0].n - EVENT_LIVE;
+      Object.keys(eventCache).forEach(function (k) { if (+k < floor) delete eventCache[k]; });
+    }
+    return out;
+  }
+  function eventReaches(e, a) {
+    var v = e.near[a.code];
+    if (v === undefined) v = e.near[a.code] = gcDistance(e.at, a) <= e.kind.km;
+    return v;
+  }
+  /* What one event does to a job: nothing, unless it reaches one of its
+     ends and has something to say about that kind of load. */
+  function eventOn(e, A, B, cargo) {
+    var fx = (cargo ? e.kind.cargo : e.kind.pax) * e.power;
+    if (!fx) return 0;
+    return eventReaches(e, A) || eventReaches(e, B) ? fx : 0;
+  }
+  /* The one event that moves this job most. Events never stack: the
+     strongest wins, and the oldest of equals, so every client agrees. */
+  function eventFor(A, B, cargo, t) {
+    var list = eventsAt(t), best = null, bv = 0;
+    for (var i = 0; i < list.length; i++) {
+      var fx = eventOn(list[i], A, B, cargo);
+      if (Math.abs(fx) > Math.abs(bv)) { bv = fx; best = list[i]; }
+    }
+    return best ? { e: best, fx: bv, mult: 1 + bv } : null;
+  }
+  /* The same answer for a job the server posted, which arrives without
+     one: both sides can work out when an offer opened. */
+  function offerOpen(win, idx) {
+    var seed = Math.imul(win, 0x85ebca77) ^ Math.imul(idx, 0xc2b2ae3d);
+    return win * WINDOW_MS + Math.floor(rnd(seed ^ 0x4444) * WINDOW_MS * 0.8);
+  }
+  function offerEvent(id, A, B, cargo) {
+    var bits = String(id).split(':');
+    return eventFor(A, B, cargo, offerOpen(parseInt(bits[0], 10), parseInt(bits[1], 10)));
+  }
+  /* Live events whose host is within km of any airport in `where`. */
+  function eventsNear(where, t, km) {
+    return eventsAt(t).filter(function (e) {
+      return where.some(function (a) { return gcDistance(e.at, a) <= e.kind.km + (km || 0); });
+    });
+  }
+
+  /* ---- 5c. WHAT KIND OF AIRLINE YOURS IS -------------------------------
+     One choice that reads the same board differently. It is not a building
+     and it unlocks nothing: a regional feeder earns more from the short
+     hops a long-haul carrier loses money on. Mirrored in
+     aerovia.focus_fx() and aerovia.focus_pay(). */
+
+  function focusFx(s, key) {
+    var f = s && FOCUS_BY_ID[s.focus];
+    return (f && f.fx[key]) || 0;
+  }
+  function focusPay(s, pay, dist, cargo, rush) {
+    var m = 1 + focusFx(s, 'all') + (cargo ? focusFx(s, 'cargo') : focusFx(s, 'pax')) +
+            (dist < SHORT_KM ? focusFx(s, 'short') : dist >= LONG_KM ? focusFx(s, 'long') : 0) +
+            (rush ? focusFx(s, 'rush') : 0);
+    return Math.round(pay * Math.max(0.25, m));
+  }
+  /* Free the first time. After that it costs more the further you are. */
+  function focusFee(s) { return s.focus ? FOCUS_FEE * levelOf(s.xp) * levelOf(s.xp) : 0; }
+  function setFocus(s, id) {
+    if (!FOCUS_BY_ID[id]) return 'Unknown focus.';
+    if (levelOf(s.xp) < FOCUS_GATE) return 'Needs level ' + FOCUS_GATE + '.';
+    if (s.focus === id) return 'That is already what your airline does.';
+    var fee = focusFee(s);
+    if (fee > s.cash) return 'Not enough cash.';
+    if (fee) {
+      s.cash -= fee;
+      record(s, { at: Date.now(), kind: 'focus', n: 1, amount: -fee, what: 'Became a ' + FOCUS_BY_ID[id].name.toLowerCase() });
+    }
+    s.focus = id; s.focusAt = Date.now();
+    save(s);
+    return null;
   }
 
   /* Revenue for flying offer `o` with aircraft type `ty`.
      A bigger aircraft earns more, but only up to what the job is worth. */
   function grossFor(o, ty) {
     var rate = Math.min(ty.ratePerKm, o.want.ratePerKm * 1.12);
-    return Math.round(o.dist * rate * (0.70 + 0.30 * o.load) * o.mult * o.urgency);
+    return Math.round(o.dist * rate * (0.70 + 0.30 * o.load) * o.mult * o.urgency * (o.event ? o.event.mult : 1));
   }
 
   /* When an aircraft can next take off: now, or after it lands and turns round. */
@@ -415,7 +529,7 @@ var Sim = (function () {
       v: 1, clock: TIME_SCALE, carrier: name || 'Westermaat', home: home || 'AMS',
       cash: START_CASH, xp: 0,
       buildings: { office:1, gates:1, hangar:1, fuel:1, cargo:1 },
-      lots: [], contracts: [], reps: {}, signed: [],
+      lots: [], contracts: [], reps: {}, signed: [], focus: null, focusAt: 0,
       fleet: [ { id:'WE101', type:'do228', freeAt: t, at: home || 'AMS', since: Date.now() } ],
       flights: [], claims: {}, log: [],
       book: [ { at: Date.now(), kind: 'grant', n: 1, amount: START_CASH } ], bookSince: Date.now(),
@@ -434,6 +548,7 @@ var Sim = (function () {
       if (!s.book) { s.book = []; s.log = []; s.bookSince = Date.now(); }     // older save: start the books now
       if (!s.lots) s.lots = [];                                              // from before there was land for sale
       if (!s.contracts) { s.contracts = []; s.reps = {}; s.signed = []; }
+      if (s.focus === undefined) { s.focus = null; s.focusAt = 0; }     // from before an airline had a focus
       return newClock(s);
     } catch (e) { return freshSave(); }
   }
@@ -520,7 +635,7 @@ var Sim = (function () {
     if (offer.cargo) p *= (1 + effect(s, 'cargoBoost'));
     var home = offer.A.code === s.home || offer.B.code === s.home;
     p = Math.round(p) * (1 + (offer.cargo ? (home ? lotFx(s, 'cold') : 0) : lotFx(s, 'rail') + (home ? lotFx(s, 'shops') : 0)));
-    return Math.round(p + (offer.cargo ? 0 : lotFx(s, 'mail')));
+    return focusPay(s, Math.round(p + (offer.cargo ? 0 : lotFx(s, 'mail'))), offer.dist, offer.cargo, !!offer.urgent);
   }
 
   /* ---- the lots across the road ----
@@ -530,7 +645,7 @@ var Sim = (function () {
   function lotOf(s, kind) { return (s.lots || []).filter(function (l) { return l && l.b === kind; })[0] || null; }
   function lotFx(s, kind) { var l = lotOf(s, kind); return l ? LOT_BY_ID[kind].fx[l.lv - 1] : 0; }
   function landOwned(s) { return (s.lots || []).filter(Boolean).length; }
-  function xpFor(s, dist) { return Math.round(Math.max(12, Math.round(dist / 3)) * (1 + lotFx(s, 'school'))); }
+  function xpFor(s, dist) { return Math.round(Math.max(12, Math.round(dist / 3)) * (1 + lotFx(s, 'school')) * (1 + focusFx(s, 'xp'))); }
   /* What is in the hotel safe. Real time, like the books. */
   function rent(s) {
     var l = lotOf(s, 'hotel');
@@ -864,6 +979,9 @@ var Sim = (function () {
     levelOf:levelOf, xpForLevel:xpForLevel, effect:effect, MAX_LEVEL:40,
     findAc:findAc, onFlight:onFlight, nextUp:nextUp, readyAt:readyAt, cancelNext:cancelNext,
     accept:accept, flightPos:flightPos, buy:buy, upgrade:upgrade,
+    EVENT_LIVE:EVENT_LIVE, EVENT_STEP:EVENT_STEP, EVENT_MS:EVENT_MS, buildEvent:buildEvent, eventsAt:eventsAt, eventsNear:eventsNear,
+    eventFor:eventFor, eventOn:eventOn, eventReaches:eventReaches, offerEvent:offerEvent, offerOpen:offerOpen,
+    focusFx:focusFx, focusPay:focusPay, focusFee:focusFee, setFocus:setFocus, FOCUS_GATE:FOCUS_GATE,
     LOTS:LOTS, lotAct:lotAct, lotOf:lotOf, lotFx:lotFx, landOwned:landOwned, rent:rent, refund:refund, xpFor:xpFor,
     CONTRACT_WINDOW:CONTRACT_WINDOW, CONTRACT_SLOTS:CONTRACT_SLOTS, buildContract:buildContract, contractBoard:contractBoard, contractWin:contractWin, repOf:repOf, contractOut:contractOut,
     contractQuote:contractQuote, signContract:signContract, flyContract:flyContract, dropContract:dropContract, refusal:refusal,

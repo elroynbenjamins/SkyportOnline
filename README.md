@@ -112,6 +112,7 @@ supabase/migrations/
   0010_lots.sql        land across the road, and what is built on it
   0011_contracts.sql   contracts with a deadline, and reputation per client
   0012_computer_airlines.sql  computer airlines that take jobs while players are few
+  0013_world_events_and_focus.sql  events derived from the clock, and what kind of airline yours is
 ```
 
 ## The three things worth stealing
@@ -133,6 +134,13 @@ zero writes, and every client renders the same sky.
 Real players come from the `aerovia_live_traffic` view and carry the same
 two timestamps, so the renderer cannot tell a real carrier from a derived
 one.
+
+World events are the same idea applied to demand. Event number `n` opens at
+`n * EVENT_STEP` and lasts twelve steps, so twelve are running at any moment
+and a new one starts every game hour; its kind, its host airport and its
+strength are a hash of `n`. A trade fair near your aircraft is worth
+ferrying to and fog is worth avoiding, and none of it is stored or
+scheduled.
 
 **3. The market is generated, and only claims are stored.**
 Every airport posts its own jobs, worked out from the window number and the
@@ -164,14 +172,17 @@ and stale-offer replays are all refused.
 ## Balance
 
 A first airline has €100,000 and one aircraft; played actively, the second
-aircraft comes after about 30 to 45 minutes. Game time runs at **60×** real time, so a 90-minute flight takes
+aircraft comes after about 30 to 45 minutes. World events move a job's pay
+by up to about a third either way and touch roughly one job in seven; an
+airline focus moves it by up to 22% on the kind of flying it is built for. Game time runs at **60×** real time, so a 90-minute flight takes
 about 90 seconds to watch. Offline catch-up is capped at 48 game-hours.
 
 The knobs are `TIME_SCALE` in `src/sim.js` (and
 `aerovia.time_scale()` in SQL), and `START_CASH`, `AIRCRAFT` and `BUILDINGS`
 in `src/data.js` (mirrored in `0009_follow_up.sql`), plus `LAND_PRICES` and
-`LOT_BUILDINGS` (mirrored in `0010_lots.sql`). Change both sides; the
-parity test compares every one of them.
+`LOT_BUILDINGS` (mirrored in `0010_lots.sql`) and `EVENTS`, `EVENT_LIVE` and
+`FOCUSES` (mirrored in `0013_world_events_and_focus.sql`). Change both
+sides; the parity test compares every one of them.
 
 ## Status
 
@@ -186,6 +197,11 @@ Sixty computer airlines (`NPCS` in `src/data.js`) keep the world from looking
 empty: home cities, aircraft on the map, a place in the ranking, and jobs they
 take first. Online, one leaves for every airline played in the last 14 days,
 until twelve are left (`aerovia.npc_count()`). The game does not label them.
+
+From level 5 an airline also picks a **focus** — regional network, freight
+division, long haul, charter and tours or training airline — which changes
+what the same job on the board is worth to it. It unlocks nothing: it is a
+trade, free the first time and `25,000 × level²` to change afterwards.
 
 Not built: alliances, bidding on contracts, daily goals and rail.
 

@@ -69,6 +69,7 @@ var Store = (function () {
     sign: function (id) { var err = Sim.signContract(S, id); return err ? Promise.reject(new Error(err)) : Promise.resolve(); },
     drop: function (id) { var err = Sim.dropContract(S, id); return err ? Promise.reject(new Error(err)) : Promise.resolve(); },
     fly: function (id, acId) { var r = Sim.flyContract(S, id, acId); return typeof r === 'string' ? Promise.reject(new Error(r)) : Promise.resolve(r); },
+    focus: function (id) { var err = Sim.setFocus(S, id); return err ? Promise.reject(new Error(err)) : Promise.resolve(); },
     accounts: function () {
       var first = S.bookSince, ages = {};
       S.fleet.forEach(function (a) { ages[a.id] = a.since || first; });
@@ -112,6 +113,8 @@ var Store = (function () {
       home: a.home,
       cash: a.cash / 100,                       // cents -> euros
       xp: a.xp,
+      focus: a.focus || null,
+      focusAt: a.focus_at ? Date.parse(a.focus_at) : 0,
       buildings: j.buildings,
       lots: (j.lots || []).reduce(function (out, l) {
         while (out.length < l.lot) out.push(null);
@@ -283,10 +286,15 @@ var Store = (function () {
         rpc('aerovia_board', { p_radius: radius }).then(function (rows) {
           mine.failed = false;
           mine.rows = (rows || []).map(function (r) {
+            var A = AIRPORT_BY_CODE[r.from_code], B = AIRPORT_BY_CODE[r.to_code];
             return {
               id: r.offer_id,
-              A: AIRPORT_BY_CODE[r.from_code], B: AIRPORT_BY_CODE[r.to_code],
+              A: A, B: B,
               dist: r.dist_km, cargo: r.cargo, want: AC_BY_ID[r.want_type],
+              /* The server does not send what is going on around the job:
+                 events are a pure function of the clock and the two
+                 airports, so this side works out the same answer. */
+              event: A && B ? Sim.offerEvent(r.offer_id, A, B, r.cargo) : null,
               state: r.mine ? 'mine' : (r.taken_by ? 'gone' : 'open'),
               rival: r.taken_by || '', rivalAt: r.rival_ms, load: r.load, urgency: r.urgency, urgent: r.urgency > 1,
               mult: 1                         // the server has no congestion model
@@ -320,6 +328,7 @@ var Store = (function () {
     lot: function (n, act, kind) {
       return rpc('aerovia_lot', { p_lot: n + 1, p_act: act, p_building: kind || null }).then(Remote.refresh);
     },
+    focus: function (id) { return rpc('aerovia_set_focus', { p_focus: id }).then(Remote.refresh); },
     sign: function (id) { return rpc('aerovia_sign', { p_id: id }).then(Remote.refresh); },
     drop: function (id) { return rpc('aerovia_drop', { p_id: id }).then(Remote.refresh); },
     fly: function (id, acId) { return rpc('aerovia_fly', { p_id: id, p_aircraft: Sim.findAc(S, acId).uuid }).then(Remote.refresh); },

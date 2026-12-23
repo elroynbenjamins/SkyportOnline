@@ -307,6 +307,54 @@ const CLIENTS = [
   { name:'Silk & Sail',      what:'Tours and cruises' }
 ];
 
+/* ---- what is happening in the world ----
+   Events are not stored anywhere. Event number n opens at n * EVENT_STEP
+   and runs for EVENT_LIVE steps, so exactly EVENT_LIVE of them are running
+   at any moment and a new one starts every step. Which kind it is and where
+   it lands fall out of a hash of n, like everything else in this world.
+
+   pax and cargo are what they do to the pay of a job that touches the host
+   airport or anything within km of it. Mirrored in 0013_world_events.sql. */
+const EVENT_LIVE = 12;                     // running at once, worldwide
+const EVENT_STEP_H = 1;                    // game hours between two starts
+const EVENTS = [
+  { id:'fair',     name:'Trade fair',        what:'Exhibitors and buyers fly in for the week.',            pax: .32, cargo: .08, km:420, w:10 },
+  { id:'final',    name:'Cup final',         what:'Two cities empty out towards one stadium.',             pax: .44, cargo:   0, km:300, w: 7 },
+  { id:'festival', name:'Music festival',    what:'A field outside town fills up for three days.',         pax: .26, cargo: .06, km:260, w: 9 },
+  { id:'harvest',  name:'Harvest rush',      what:'Flowers, fruit and fish have to be in a shop tomorrow.', pax:  0, cargo: .36, km:380, w: 9 },
+  { id:'relief',   name:'Relief airlift',    what:'Aid agencies are chartering everything with a hold.',   pax: .10, cargo: .48, km:440, w: 5 },
+  { id:'holiday',  name:'Holiday season',    what:'Half the region is going somewhere warm.',              pax: .22, cargo: .04, km:480, w: 8 },
+  { id:'summit',   name:'State summit',      what:'Delegations, press and security, all at short notice.', pax: .38, cargo:-.05, km:240, w: 5 },
+  { id:'strike',   name:'Ground crew strike', what:'Half the stands are closed and nobody wants to turn round here.', pax:-.24, cargo:-.20, km:220, w: 6 },
+  { id:'fog',      name:'Fog',               what:'Low visibility, slots slip and passengers rebook.',     pax:-.18, cargo:-.12, km:300, w: 7 },
+  { id:'works',    name:'Runway works',      what:'One runway is dug up, so fewer movements get in.',      pax:-.28, cargo:-.26, km:160, w: 4 }
+];
+const EVENT_BY_ID = {}; EVENTS.forEach(function(e){ EVENT_BY_ID[e.id] = e; });
+
+/* ---- what kind of airline yours is ----
+   One choice, free the first time and chargeable after that, that makes a
+   run play differently: the same board pays you a different amount from the
+   way the airline next door reads it. No building, no level, no unlock —
+   only a trade. fx keys: pax, cargo, short (under SHORT_KM), long (from
+   LONG_KM), rush (jobs posted at 45% more), all, xp.
+   Mirrored in 0013_world_events.sql. */
+const FOCUS_GATE = 5;                      // level you may choose one from
+const FOCUS_FEE = 25000;                   // times level squared, to change later
+const SHORT_KM = 700, LONG_KM = 1800;
+const FOCUSES = [
+  { id:'regional', name:'Regional network', blurb:'Many short legs, flown well. Feeder work and commuter traffic pay for themselves; nobody asks you to cross an ocean.',
+    fx:{ short: .16, long:-.12 } },
+  { id:'freight',  name:'Freight division', blurb:'Holds before seats. Shippers know your name, travel agents do not.',
+    fx:{ cargo: .17, pax:-.07 } },
+  { id:'longhaul', name:'Long haul',        blurb:'Thin, long routes other carriers will not keep open. The short stuff is beneath your cost base.',
+    fx:{ long: .22, short:-.14 } },
+  { id:'charter',  name:'Charter and tours', blurb:'A phone that rings at midnight. Rush jobs are your bread; scheduled freight is somebody else\u2019s.',
+    fx:{ rush: .38, cargo:-.10 } },
+  { id:'academy',  name:'Training airline',  blurb:'Every flight is a lesson. You learn faster than anyone and charge a little less for the privilege.',
+    fx:{ xp: .13, all:-.05 } }
+];
+const FOCUS_BY_ID = {}; FOCUSES.forEach(function(f){ FOCUS_BY_ID[f.id] = f; });
+
 /* Computer airlines: they fill the world while there are few players. Online,
    one leaves for every active player, from the end of this list, until
    NPC_MIN are left; so the first twelve are spread over the world.

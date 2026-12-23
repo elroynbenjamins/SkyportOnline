@@ -55,7 +55,7 @@ Add buildings by purpose; don't fill every land plot with passive money:
 | ATC tower/fire and rescue | Airport expansion certification and visual identity; no simulated safety incidents needed | P3 |
 | Crew hotel | Only if crew rest is introduced; distinguish from existing income hotel | P3 |
 
-A facility may unlock functionality, improve a bounded component or provide cosmetics; upgrades need an understandable reason, local vs global scope, cost, maintenance impact and payback. Existing fuel farm, hangar, school, solar, shops, mail, hotel, cold store and train station are not new features.
+A facility may unlock functionality, improve a bounded component or provide cosmetics; upgrades need an understandable reason, local vs global scope, cost, maintenance impact and payback. Existing fuel farm, hangar, school, solar, shops, mail, hotel, cold store, bus and coach station and train station are not new features. Ground access already has two rungs sharing one capped bonus, so a third landside facility needs a different job than selling the same arriving passenger twice.
 
 ## D. Aircraft lifecycle, ownership and collection (P1 → P3)
 

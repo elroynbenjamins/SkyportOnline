@@ -64,4 +64,31 @@ const otherGuide = Guide.create(other,hooks); assert.equal(otherGuide.initialVie
 assert.notEqual(Guide.key(other),key);
 const existing = Sim.freshSave('Existing','AMS'); existing.airlineId = 'existing-id'; existing.xp = 100;
 assert.equal(Guide.create(existing,hooks).active(),false);
-console.log('PASS: ordered guide, real dispatch and settlement, pause/reload, replay and airline isolation.');
+/* Surface access: bus station and train station add up, but only to the cap,
+   and the cap never costs a player who has just one of them. */
+const ground = Sim.freshSave('Ground Air','AMS');
+const put = (kind, lv) => { ground.lots = (ground.lots||[]).filter(l => !l || l.b !== kind); ground.lots.push({ b: kind, lv, at: Date.now() }); };
+assert.equal(Sim.surfaceFx(ground), 0);
+put('bus', 1); assert.equal(Math.round(Sim.surfaceFx(ground)*1000), 20);
+put('rail', 2); assert.equal(Math.round(Sim.surfaceFx(ground)*1000), 90);      // 2% + 7% is under the cap
+put('bus', 3); assert.equal(Math.round(Sim.surfaceFx(ground)*1000), 120);
+put('rail', 3); assert.equal(Sim.surfaceFx(ground), Sim.SURFACE_CAP);          // 5% + 11% is over it
+ground.lots = [{ b: 'rail', lv: 3, at: Date.now() }];
+assert.equal(Math.round(Sim.surfaceFx(ground)*1000), 110);
+assert.ok(Sim.SURFACE_CAP + 0.20 <= 0.35, 'surface access plus shops stays inside the permanent passenger ceiling');
+
+/* The breakdown the accounts show: every bonus named once, with the capped
+   group reporting both what it would pay and what it does. */
+ground.lots = [{ b:'bus', lv:3, at:Date.now() }, { b:'rail', lv:3, at:Date.now() }, { b:'shops', lv:3, at:Date.now() }];
+ground.buildings = { office:3, gates:1, hangar:4, fuel:4, cargo:4 };
+const groups = Sim.bonuses(ground), byTitle = Object.fromEntries(groups.map(g => [g.title, g]));
+const surface = byTitle['Getting here from the ground'];
+assert.equal(surface.rows.length, 2);
+assert.equal(surface.capped, true);
+assert.equal(Math.round(surface.raw*1000), 160); assert.equal(surface.paid, Sim.SURFACE_CAP);
+assert.equal(byTitle['What else a passenger flight pays'].rows.length, 1);         // shops only; mail not built
+assert.ok(!groups.some(g => g.rows.some(r => !r.value)), 'nothing worth nothing is listed');
+assert.ok(groups.every(g => g.rows.length), 'no empty groups');
+assert.equal(Sim.bonuses(Sim.freshSave('Bare','AMS')).length, 1);                  // a new airline: only its turnaround
+
+console.log('PASS: ordered guide, real dispatch and settlement, pause/reload, replay, airline isolation, the capped surface-access bonus and the effective-bonus breakdown.');

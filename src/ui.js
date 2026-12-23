@@ -726,6 +726,18 @@ var UI = (function () {
              (i + 1 < cur ? 'Done' : i + 1 === cur ? 'Current' : money(L.cost) + ', level ' + L.gate) + '</small></li>';
     }).join('') + '</ol></details>';
   }
+  /* Bus station and train station share one capped bonus, so say plainly what
+     the two of them are paying together once a player has both. */
+  function surfaceNote(kind) {
+    if (Sim.SURFACE_LOTS.indexOf(kind) < 0) return '';
+    var raw = Sim.SURFACE_LOTS.reduce(function (n, k) { return n + Sim.lotFx(S, k); }, 0);
+    var others = Sim.SURFACE_LOTS.filter(function (k) { return k !== kind && Sim.lotOf(S, k); });
+    if (!others.length) return '<p class="why">The ' + LOT_BY_ID[Sim.SURFACE_LOTS.filter(function (k) { return k !== kind; })[0]].name.toLowerCase() +
+      ' brings travellers to the same door, so the two together pay at most +' + pct(Sim.SURFACE_CAP) + '%.</p>';
+    return '<p class="why">With the ' + LOT_BY_ID[others[0]].name.toLowerCase() + ', the ways here from the ground pay +' +
+      pct(Sim.surfaceFx(S)) + '% on every passenger flight' + (raw > Sim.SURFACE_CAP ? ', held at the +' + pct(Sim.SURFACE_CAP) + '% cap' : '') + '.</p>';
+  }
+  function pct(n) { return (Math.round(n * 1000) / 10).toString(); }
   function payBtn(x, words, act) {
     var why = needs(x);
     return '<button class="btn main" data-act="' + act + '"' + (why ? ' disabled' : '') + '>' + words + ' for ' + money(x.cost) + '</button>' + (why ? '<p class="why">' + why + '</p>' : '');
@@ -757,12 +769,12 @@ var UI = (function () {
     if (!l) return top + '<h2>Lot ' + (n + 1) + '</h2><p>An empty field, for sale. Every next lot costs more, whichever one you pick.</p>' + payBtn(next, 'Buy this lot', 'buy');
     if (l.b) {
       b = LOT_BY_ID[l.b];
-      return top + card(b, l.lv, l.b === 'hotel' ? '<div class="safe"><span>In the safe<b id="safe"></b></span><button class="btn" data-act="collect">Collect</button></div>' : '') +
+      return top + card(b, l.lv, l.b === 'hotel' ? '<div class="safe"><span>In the safe<b id="safe"></b></span><button class="btn" data-act="collect">Collect</button></div>' : surfaceNote(l.b)) +
              '<button class="quiet danger" data-act="clear">Tear down, get ' + money(Sim.refund(l)) + ' back</button>';
     }
     if (draft) {
       b = LOT_BY_ID[draft];
-      return back('', 'All buildings') + '<h2>' + b.name + '</h2><p>' + b.blurb + '</p>' +
+      return back('', 'All buildings') + '<h2>' + b.name + '</h2><p>' + b.blurb + '</p>' + surfaceNote(draft) +
              '<dl class="now"><div class="next"><dt>At level 1</dt><dd>' + b.levels[0].label + '</dd></div></dl>' + payBtn(b.levels[0], 'Build', 'build') + (Pace.worth(S, b.id, 0, b.levels[0].cost, money) ? '<p class="worth">' + Pace.worth(S, b.id, 0, b.levels[0].cost, money) + '</p>' : '') + ladder(b, 0);
     }
     return top + '<h2>Lot ' + (n + 1) + '</h2><p>What do you want to build here? Pick one to see it stand on the lot.</p><div class="rows">' + LOT_BUILDINGS.map(function (b) {

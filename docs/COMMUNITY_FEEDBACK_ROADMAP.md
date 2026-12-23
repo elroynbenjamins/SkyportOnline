@@ -160,7 +160,7 @@ Extend existing global map, route previews and airport selection. Test pan at ed
 **Priority:** P2 · **Status:** Partial  
 **Source IDs (net votes):** #17 (8), #64 (4), #71 (4), #80 (4), #81 (3), #89 (3), #94 (3), #129 (2), #135 (2), #137 (1), #151 (0), #159 (0), #169 (-2).
 
-Existing XP progress, level cap 40 and flight academy are not new work. Add central effective bonus breakdown, specialist staff, activity milestones and research with time/cost and meaningful specialization trade-offs (regional, low-cost, premium, cargo, charter, hub). Review late-game ladder and cosmetics before raising cap. Do not copy the other game's exam or skill gates blindly; ensure accessible research tree pan/zoom.
+Existing XP progress, level cap 40 and flight academy are not new work. The central effective bonus breakdown is **done**: Accounts → Statistics → What your airport adds lists every building and lot bonus once, grouped by what it changes, with capped groups showing both the raw total and what is actually paid (Sim.bonuses() in src/sim.js). Still to add: specialist staff, activity milestones and research with time/cost and meaningful specialization trade-offs (regional, low-cost, premium, cargo, charter, hub). Review late-game ladder and cosmetics before raising cap. Do not copy the other game's exam or skill gates blindly; ensure accessible research tree pan/zoom.
 
 ### Community, accessibility and statistics
 
@@ -174,7 +174,7 @@ Existing accounts show scheduler commission category locally, ranking (up to 100
 **Priority:** P3 · **Status:** Exploration  
 **Source IDs (net votes):** #38 (5), #98 (3), #107 (3), #115 (2), #152 (0), #173 (-3).
 
-Existing train station is a passenger-pay bonus, not a rail simulation. Prefer airline-native connecting passengers and cargo, dedicated feeder filters, route radius and no double booking. Consider intermodal only if it improves core airline decisions, with explicit internal/alliance/public release settings.
+Existing train station and bus and coach station are passenger-pay bonuses, not a transport simulation. Together they are a single capped surface-access budget (+15% at most, SURFACE_CAP in src/data.js), with the bus station as the mid-game rung at level 5 and the train station as the late one at level 12. Prefer airline-native connecting passengers and cargo, dedicated feeder filters, route radius and no double booking. Consider intermodal only if it improves core airline decisions, with explicit internal/alliance/public release settings.
 
 ### Player-driven demand and world projects
 

@@ -510,6 +510,42 @@ var Sim = (function () {
     return 0;
   }
 
+  /* ---- what everything you own actually adds ----
+     One honest list, grouped by what it changes, so a player never has to
+     add nine labels up themselves. Values are numbers; kind says how to
+     read one: 'up' and 'cut' are shares, 'cash' is euros, 'time' is ms.
+     A group with a cap reports what it would pay and what it does pay. */
+  function bonuses(s) {
+    var L = s.buildings, out = [];
+    var row = function (name, scope, kind, value) { return value ? [{ name: name, scope: scope, kind: kind, value: value }] : []; };
+    var group = function (title, rows, cap) {
+      if (!rows.length) return;
+      var g = { title: title, rows: rows };
+      if (cap) { g.raw = cap.raw; g.cap = cap.cap; g.paid = cap.paid; g.capped = cap.raw > cap.cap + 1e-9; }
+      out.push(g);
+    };
+    var raw = SURFACE_LOTS.reduce(function (n, k) { return n + lotFx(s, k); }, 0);
+    group('Getting here from the ground',
+      SURFACE_LOTS.reduce(function (r, k) { return r.concat(row(LOT_BY_ID[k].name, 'Every passenger flight', 'up', lotFx(s, k))); }, []),
+      raw ? { raw: raw, cap: SURFACE_CAP, paid: surfaceFx(s) } : null);
+    group('What else a passenger flight pays',
+      row(LOT_BY_ID.shops.name, 'Passengers from or to home', 'up', lotFx(s, 'shops'))
+        .concat(row(LOT_BY_ID.mail.name, 'Every passenger flight', 'cash', lotFx(s, 'mail'))));
+    group('What a freight flight pays',
+      row(BLD_BY_ID.cargo.name, 'Every freight flight', 'up', effect(s, 'cargoBoost'))
+        .concat(row(LOT_BY_ID.cold.name, 'Freight from or to home', 'up', lotFx(s, 'cold'))));
+    group('What a flight costs you',
+      row(BLD_BY_ID.fuel.name, 'The fuel burnt on every flight', 'cut', effect(s, 'fuelCut'))
+        .concat(row(LOT_BY_ID.solar.name, 'The fixed fee on every flight', 'cut', lotFx(s, 'solar')))
+        .concat(row(BLD_BY_ID.office.name, 'Taken from flights a scheduler plans', 'fee', effect(s, 'commission'))));
+    group('How long it takes',
+      row(LOT_BY_ID.weather.name, 'Time in the air', 'cut', lotFx(s, 'weather'))
+        .concat([{ name: BLD_BY_ID.hangar.name, scope: 'Turnaround between flights', kind: 'time', value: effect(s, 'turnaround') }]));
+    group('Experience', row(LOT_BY_ID.school.name, 'Every flight you land', 'up', lotFx(s, 'school')));
+    group('While you are away', row(LOT_BY_ID.hotel.name, 'Every real hour, eight at a time', 'cash', lotFx(s, 'hotel')));
+    return out;
+  }
+
   /* Cost of operating one flight, after your buildings. */
   function flightCost(s, acType, dist) {
     var fuel = dist * acType.burnPerKm * (1 - effect(s, 'fuelCut'));
@@ -871,7 +907,7 @@ var Sim = (function () {
     findAc:findAc, onFlight:onFlight, nextUp:nextUp, readyAt:readyAt, cancelNext:cancelNext,
     accept:accept, flightPos:flightPos, buy:buy, upgrade:upgrade,
     LOTS:LOTS, lotAct:lotAct, lotOf:lotOf, lotFx:lotFx, surfaceFx:surfaceFx, SURFACE_CAP:SURFACE_CAP, SURFACE_LOTS:SURFACE_LOTS,
-    landOwned:landOwned, rent:rent, refund:refund, xpFor:xpFor,
+    landOwned:landOwned, rent:rent, refund:refund, xpFor:xpFor, bonuses:bonuses,
     CONTRACT_WINDOW:CONTRACT_WINDOW, CONTRACT_SLOTS:CONTRACT_SLOTS, buildContract:buildContract, contractBoard:contractBoard, contractWin:contractWin, repOf:repOf, contractOut:contractOut,
     contractQuote:contractQuote, signContract:signContract, flyContract:flyContract, dropContract:dropContract, refusal:refusal,
     flightCost:flightCost, flightPay:flightPay, grossFor:grossFor, nearby:nearby

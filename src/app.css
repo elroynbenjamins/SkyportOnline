@@ -188,6 +188,9 @@ h1,h2,h3{line-height:1.2; letter-spacing:-.015em; text-wrap:balance}
 .page th,.page td{padding:11px 0 11px 18px; text-align:right; border-bottom:1px solid var(--line); font-weight:500}
 .page th:first-child{padding-left:0; text-align:left; position:sticky; left:0; background:var(--paper)} .page thead th{font-weight:600; color:var(--ink-2); padding-block:6px}
 tbody th b{font-weight:800; margin-right:9px} tbody th small{font-size:13px; color:var(--ink-2)} td .bar{width:76px; height:4px; margin:4px 0 0 auto}
+.adds tbody tr.head th{padding-top:20px; font-size:13px; font-weight:600; color:var(--ink-2); border-bottom:0; text-align:left}
+.adds tbody tr.sum :is(th,td){color:var(--ink-2); font-weight:700} .adds tbody tr.sum td:last-child{color:var(--ink)}
+.adds tbody tr:not(.head) th{font-weight:600}
 .hours{display:grid; grid-template-columns:repeat(4,1fr); gap:28px} .hours .bar{margin:8px 0} .hours .bar i{background:var(--ink)} .hours p{font-size:14px; color:var(--ink-2)}
 .log{list-style:none; margin:8px 0 28px}
 .log li{display:grid; grid-template-columns:52px 1fr auto; gap:12px; align-items:baseline; padding:11px 0; border-bottom:1px solid var(--line)}
@@ -366,6 +369,7 @@ tbody th b{font-weight:800; margin-right:9px} tbody th small{font-size:13px; col
   .page .scroll{padding:18px 16px 26px} #accRange button{padding-inline:6px}
   .figs{grid-template-columns:1fr 1fr; gap:18px} .figs>:first-child{grid-column:1 / -1} .cols{grid-template-columns:1fr; gap:26px} .hours{grid-template-columns:1fr 1fr; gap:22px}
   .rank :is(th,td):nth-child(4){display:none} .rank tbody small{display:block; padding-left:34px} .page .rank :is(th,td){padding-left:10px} .page .rank th:first-child{padding-left:0; white-space:normal} .rank tbody th{position:relative; padding-left:34px!important} .rank tbody th i{position:absolute; left:0} .rank tbody th small{padding-left:0!important}
+  .adds :is(th,td){padding-left:12px; white-space:normal} .page .adds th:first-child{min-width:104px} .adds td:nth-child(2){font-size:13px; color:var(--ink-2)}
   .offers{grid-template-columns:1fr} .trust{grid-template-columns:1fr 1fr; gap:16px 22px} .deal{padding:16px}
   .sets{columns:1} .set.tall .seg{width:100%} .set.tall .seg button{padding-inline:6px}
   .trips,[data-mode=map] .trips{left:0; right:0; bottom:68px; justify-content:flex-start; padding-left:10px; margin-left:0; padding-right:10px}

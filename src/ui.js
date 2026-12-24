@@ -120,7 +120,8 @@ var UI = (function () {
     g.lineWidth = 1.6; g.strokeStyle = 'rgba(28,58,84,.75)'; g.lineJoin = 'round'; g.stroke(); g.fillStyle = '#fff'; g.fill();
     g.globalAlpha = 1;
 
-    /* ---- where you can pick jobs up ---- */
+    /* ---- what is going on, and where you can pick jobs up ---- */
+    if (!preview) drawEvents(g, k, t);
     if (mode === 'jobs' && !preview) drawJobs(g, k);
 
     /* ---- airports; one with a ring is where another airline lives ---- */
@@ -245,6 +246,30 @@ var UI = (function () {
   var arcCache = {};
   function arcs(o) { var c = o.A.code + o.B.code; return arcCache[c] || (arcCache[c] = arcOf(o.A, o.B, 32)); }
 
+  /* ---- what is going on in the world ----
+     Every live event gets a ring the size of the area it reaches: green
+     where it pays more, red where it pays less. Nothing is stored for
+     this; the ring is the same on every screen in the world. */
+  var evRings = {};
+  function evUp(e) { return e.kind.pax + e.kind.cargo > 0; }
+  function evPct(ev) { return (ev.fx > 0 ? '+' : '\u2212') + Math.round(Math.abs(ev.fx) * 100) + '%'; }
+  function evLeft(e, t) { return wait(e.to - t); }
+  function drawEvents(g, k, t) {
+    Sim.eventsAt(t).forEach(function (e) {
+      var x = map.sx(e.at.lon), y = map.sy(e.at.lat), r = e.kind.km / 111 * k, up = evUp(e);
+      if (x + r < -40 || y + r < -40 || x - r > map.W + 40 || y - r > map.H + 40) return;
+      map.trace(evRings[e.n] || (evRings[e.n] = circle(e.at, e.kind.km)), 0.5, e.at.lon);
+      g.setLineDash([6, 6]); g.lineWidth = 1.4;
+      g.strokeStyle = up ? 'rgba(12,154,102,.6)' : 'rgba(190,60,60,.55)';
+      g.fillStyle = up ? 'rgba(12,154,102,.06)' : 'rgba(190,60,60,.06)';
+      g.fill(); g.stroke(); g.setLineDash([]);
+      if (r > 26 && map.room(x - 40, y - 20, 80)) tag(g, x, y - 20, e.kind.name, up ? GREEN : '#be3c3c', '#fff');
+      hits.push({ x: x, y: y - 20, kind: 'event', e: e });     // the sign, not the airport under it
+    });
+    var oldest = Math.floor(t / Sim.EVENT_STEP) - Sim.EVENT_LIVE;        // rings of events that are over
+    Object.keys(evRings).forEach(function (n) { if (+n < oldest) delete evRings[n]; });
+  }
+
   function tapMap(mx, my) {
     var best = null, bd = 18 * 18;
     hits.forEach(function (h) {
@@ -291,6 +316,16 @@ var UI = (function () {
     }
     if (!sel || ['airport', 'contracts', 'accounts', 'settings'].indexOf(mode) >= 0) { box.hidden = true; return; }
     var X = '<button class="icon x" id="selX" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
+    if (sel.kind === 'event') {
+      var e = sel.e, over = e.to <= Sim.now();
+      if (over) { sel = null; box.hidden = true; return; }
+      box.hidden = false;
+      if (html(box, X + '<h3>' + esc(e.kind.name) + '</h3><p>' + esc(e.at.city) + ', ' + esc(e.kind.what) + '</p>' +
+        '<p class="split"><span>Within ' + Prefs.dist(e.kind.km) + '</span><b class="' + (evUp(e) ? 'good' : 'bad') + '">' +
+        esc(evPct({ fx: (evUp(e) ? Math.max(e.kind.pax, e.kind.cargo) : Math.min(e.kind.pax, e.kind.cargo)) * e.power })) + '</b></p>' +
+        '<p>' + evLeft(e, Sim.now()) + ' to go</p>')) el('selX').onclick = function () { sel = null; renderSelection(); };
+      return;
+    }
     if (sel.kind === 'base') {
       box.hidden = false;
       if (html(box, X + '<h3>' + esc(AIRPORT_BY_CODE[sel.code].city) + '</h3>' + sel.list.slice(0, 5).map(function (n) {
@@ -431,12 +466,15 @@ var UI = (function () {
       r.p.net.className = q && q.net <= 0 ? 'bad' : '';
       put(r.p.facts, Prefs.dist(o.dist) + ', ' + (o.cargo ? 'freight' : 'passengers') + (q ? ', ' + wait(q.dur) : ''));
       var fresh = Stamps.ready() && !Stamps.been(o.B.code), usual = m === best ? Pace.ratio(S, q.net, q.dur) : 0;
-      put(r.p.note, rival ? 'A rival wants it' : [m === best ? 'Best earner' + (usual >= 1.15 ? ', ' + (usual >= 2 ? (usual >= 10 ? Math.round(usual) : usual.toFixed(1)) + ' times' : Math.round((usual - 1) * 100) + '% above') + ' your usual' : usual && usual <= 0.85 ? ', but under your usual' : '') : o.urgent ? 'Rush, pays 45% more' : '', fresh ? 'New place for you' : ''].filter(Boolean).join('. '));
+      var evNote = o.event ? o.event.e.kind.name + ', ' + evPct(o.event) : '';
+      put(r.p.note, rival ? 'A rival wants it' : [evNote, m === best ? 'Best earner' + (usual >= 1.15 ? ', ' + (usual >= 2 ? (usual >= 10 ? Math.round(usual) : usual.toFixed(1)) + ' times' : Math.round((usual - 1) * 100) + '% above') + ' your usual' : usual && usual <= 0.85 ? ', but under your usual' : '') : o.urgent ? 'Rush, pays 45% more' : '', fresh ? 'New place for you' : ''].filter(Boolean).join('. '));
+      r.p.note.className = o.event && !rival ? (o.event.fx > 0 ? 'up' : 'down') : '';
       put(r.p.ferry, m.why || (!q.free ? q.ac.id + ' leaves in ' + wait(q.ready) + (q.ferry ? ', first ' + Prefs.dist(q.ferry) + ' empty from ' + q.at.city : '')
         : q.ferry ? q.ac.id + ' flies ' + Prefs.dist(q.ferry) + ' empty from ' + q.at.city + ' first'
         : S.fleet.length > 1 ? q.ac.id + ' is at this airport' : ''));
       if (table()) {
-        put(r.p.tag, rival ? 'Rival waiting' : m === best ? 'Best earner' : fresh ? 'New place' : o.urgent ? 'Rush, +45%' : ''); put(r.p.dist, Prefs.dist(o.dist)); put(r.p.left, wait(left));
+        put(r.p.tag, rival ? 'Rival waiting' : o.event ? o.event.e.kind.name + ' ' + evPct(o.event)
+          : m === best ? 'Best earner' : fresh ? 'New place' : o.urgent ? 'Rush, +45%' : ''); put(r.p.dist, Prefs.dist(o.dist)); put(r.p.left, wait(left));
         put(r.p.first, q && q.ferry ? Prefs.dist(q.ferry) + ' empty' : '');
         r.p.first.title = q && q.ferry ? r.p.ferry.textContent : '';
         put(r.p.time, q ? wait(q.dur) : ''); put(r.p.rate, q ? money(q.net / (q.dur / Sim.TIME_SCALE / 60000)) : '');
@@ -495,11 +533,32 @@ var UI = (function () {
     el('jobLocked').hidden = !locked.length || full;
     put(el('jobLocked'), showLocked ? 'Hide jobs you can’t fly yet' : 'Show ' + locked.length + ' you can’t fly yet');
 
+    renderEvents();
     /* which aircraft, once there is a choice */
     var pick = el('jobCrew'); pick.hidden = S.fleet.length < 2;
     html(pick, '<button data-ac="" aria-pressed="' + !only + '">All aircraft</button>' + S.fleet.map(function (a) {
       return '<button data-ac="' + a.id + '" aria-pressed="' + (only === a.id) + '">' + a.id + ' <small>' + esc(Sim.whereIs(S, a).city) + '</small></button>';
     }).join(''));
+  }
+
+  /* What is going on within reach of your aircraft, soonest to end first.
+     Tapping one puts it on the map. */
+  function renderEvents() {
+    var box = el('jobEvents'), t = Sim.now();
+    var where = crew().map(function (a) { return Sim.whereIs(S, a); });
+    var live = where.length ? Sim.eventsNear(where, t, prefs.radius) : [];
+    box.hidden = !live.length;
+    if (!live.length) return;
+    html(box, live.sort(function (a, b) { return a.to - b.to; }).map(function (e) {
+      return '<button data-ev="' + e.n + '" class="' + (evUp(e) ? 'up' : 'down') + '"><b>' + esc(e.kind.name) +
+             '</b> <small>' + esc(e.at.city) + ', ' + evLeft(e, t) + ' left</small></button>';
+    }).join(''));
+  }
+  function showEvent(n) {
+    var e = Sim.buildEvent(+n);
+    if (mode !== 'jobs' && mode !== 'map') setMode('map');
+    padMap(); map.fit(circle(e.at, e.kind.km * 1.2), 24);
+    sel = { kind: 'event', e: e }; renderSelection();
   }
 
   function clearRows() { Object.keys(rows).forEach(function (id) { rows[id].el.remove(); delete rows[id]; }); }
@@ -543,6 +602,12 @@ var UI = (function () {
     put(el('briefRoute'), o.A.code + ' → ' + o.B.code);
     put(el('briefLeg'), q.ac.id + ' · ' + (q.ferry ? Prefs.dist(q.ferry) + ' empty from ' + q.at.city + ' · ' : '') +
         o.A.city + ' → ' + o.B.city + ' · ' + Prefs.dist(o.dist));
+    var ev = el('briefEvent');
+    ev.hidden = !o.event;
+    if (o.event) {
+      ev.className = o.event.fx > 0 ? 'up' : 'down';
+      put(ev, o.event.e.kind.name + ' in ' + o.event.e.at.city + ': this job pays ' + evPct(o.event) + ', ' + evLeft(o.event.e, t) + ' to go');
+    }
     put(el('briefPay'), money(q.pay)); put(el('briefCost'), money(q.cost));
     put(el('briefNet'), money(q.net)); el('briefNet').className = q.net > 0 ? 'good' : 'bad';
     put(el('briefTime'), (q.free ? 'Ready now' : 'Departs in ' + wait(q.ready)) + ' · ' + wait(q.dur) + ' trip · Offer closes in ' + wait(Sim.closesAt(o.id) - t));
@@ -559,6 +624,7 @@ var UI = (function () {
     drawRadius();
     el('jobRadius').onclick = function (e) { var b = e.target.closest('button'); if (b) setRadius(+b.getAttribute('data-km')); };
     el('jobCrew').onclick = function (e) { var b = e.target.closest('button'); if (b) setCrew(b.getAttribute('data-ac')); };
+    el('jobEvents').onclick = function (e) { var b = e.target.closest('button'); if (b) showEvent(b.getAttribute('data-ev')); };
     el('jobSort').value = SORT[prefs.sort] ? prefs.sort : (prefs.sort = 'rate');
     el('jobSort').onchange = function () { prefs.sort = this.value; prefs.flip = false; savePrefs(); drawWide(); renderJobs(); };
     Drop.wire(el('panel-jobs')); drawWide();
@@ -717,7 +783,9 @@ var UI = (function () {
   function pickBld(id) {
     if (guide && mode === 'airport' && id === 'gates') guide.update('gates');
     if (id === bld && !draft && !peek && id !== 'lots') { Field.overview(); return; }        // a second click steps back
-    bld = id; draft = ''; peek = false; Field.select(id, true); renderAirport(); el('bldDetail').scrollTop = 0;
+    bld = id; draft = ''; peek = false;
+    if (id === 'focus') { Field.preview(null); Field.overview(); } else Field.select(id, true);
+    renderAirport(); el('bldDetail').scrollTop = 0;
     var on = el('bldList').querySelector('[aria-pressed=true]'), bar = el('bldList');
     if (on) bar.scrollLeft = on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2;      // the bar slides on a phone
   }
@@ -804,6 +872,31 @@ var UI = (function () {
     put(el('acLeft'), f ? 'Lands in ' + wait(f.arriveAt - t) : a.freeAt > t ? 'Ready in ' + wait(a.freeAt - t) : Sim.grounded(a) ? 'It cannot take a job like this' : 'Waiting for a job');
     el('acBar').style.width = (f ? Sim.flightPos(f, t).whole * 100 : Sim.inCare(a) ? (t - a.careAt) / (a.freeAt - a.careAt) * 100 : a.freeAt > t ? Math.max(0, Math.min(100, (1 - (a.freeAt - t) / turn) * 100)) : 100).toFixed(1) + '%';
   }
+  function fxWord(k) {
+    return k === 'short' ? 'Under ' + Prefs.dist(SHORT_KM) : k === 'long' ? Prefs.dist(LONG_KM) + ' and over'
+      : { pax: 'Passenger jobs', cargo: 'Freight jobs', rush: 'Rush jobs', all: 'Every job', xp: 'Experience from flying' }[k];
+  }
+  function fxList(f) {
+    return '<ul class="fx">' + Object.keys(f.fx).map(function (k) {
+      var v = f.fx[k];
+      return '<li class="' + (v > 0 ? 'up' : 'down') + '">' + fxWord(k) + ' ' + (v > 0 ? '+' : '\u2212') + Math.round(Math.abs(v) * 100) + '%</li>';
+    }).join('') + '</ul>';
+  }
+  function focusPanel() {
+    var lvl = Sim.levelOf(S.xp), cur = FOCUS_BY_ID[S.focus], fee = Sim.focusFee(S);
+    var why = lvl < FOCUS_GATE ? 'An airline settles on what it is good at from level ' + FOCUS_GATE + '. You are level ' + lvl + '.' : '';
+    return '<h2>Airline focus</h2><p>What your airline is known for. It unlocks nothing and costs nothing to run \u2014 it only changes what the same job on the board is worth to you. The first one is free' +
+      (cur ? ', and changing now costs ' + money(fee) : '') + '.</p>' + (why ? '<p class="why">' + why + '</p>' : '') +
+      '<div class="focuses">' + FOCUSES.map(function (f) {
+        var mine = f.id === S.focus, poor = !!cur && fee > S.cash;
+        return '<article' + (mine ? ' class="on"' : '') + '><b>' + esc(f.name) + '</b><p>' + esc(f.blurb) + '</p>' + fxList(f) +
+          (mine ? '<em>What you are today</em>'
+                : '<button class="btn" data-focus="' + f.id + '"' + (why || poor ? ' disabled' : '') + '>' +
+                  (cur ? 'Become this for ' + money(fee) : 'Choose this') + '</button>' +
+                  (poor ? '<p class="why">You need ' + money(fee - S.cash) + ' more</p>' : '')) + '</article>';
+      }).join('') + '</div>';
+  }
+
   function renderAirport() {
     if (/^ac:/.test(bld) && !Sim.findAc(S, bld.slice(3))) bld = 'office';
     var ac = /^ac:/.test(bld) && bld.slice(3);
@@ -813,10 +906,12 @@ var UI = (function () {
       var n = S.buildings[x.id], nx = x.levels[n], up = nx && lvl >= nx.gate && S.cash >= nx.cost;
       return '<button data-b="' + x.id + '" aria-pressed="' + (x.id === bld) + '"><b>' + x.name + '</b><small>' +
              (up ? 'Upgrade ready' : 'Level ' + n + ' of ' + x.levels.length) + '</small></button>';
-    }).join('') + '<button data-b="lots" aria-pressed="' + (!b && !ac) + '"><b>Land</b><small>' +
+    }).join('') + '<button data-b="focus" aria-pressed="' + (bld === 'focus') + '"><b>Focus</b><small>' +
+      (FOCUS_BY_ID[S.focus] ? FOCUS_BY_ID[S.focus].name : lvl >= FOCUS_GATE ? 'Choose one, free' : 'From level ' + FOCUS_GATE) + '</small></button>' +
+      '<button data-b="lots" aria-pressed="' + (!b && !ac && bld !== 'focus') + '"><b>Land</b><small>' +
       (safe ? 'Money to collect' : empty ? 'Ready to build' : LAND_PRICES[own] && !needs(LAND_PRICES[own]) ? 'Lot for sale' : own + ' of ' + Sim.LOTS + ' lots') + '</small></button>');
-    el('bldDetail').classList.toggle('land', !b && !ac); el('bldDetail').classList.toggle('craft', !!ac);
-    if (!el('bldDetail').querySelector('.care [data-armed]')) html(el('bldDetail'), ac ? craft(ac) : b ? card(b, S.buildings[bld]) : landPanel());
+    el('bldDetail').classList.toggle('land', !b && !ac && bld !== 'focus'); el('bldDetail').classList.toggle('craft', !!ac);
+    if (!el('bldDetail').querySelector('.care [data-armed]')) html(el('bldDetail'), ac ? craft(ac) : b ? card(b, S.buildings[bld]) : bld === 'focus' ? focusPanel() : landPanel());
     if (ac) { craftNow(ac); return; }
     if (el('safe')) {
       var r = Sim.rent(S), full = r >= Sim.lotFx(S, 'hotel') * HOTEL_HOURS;
@@ -831,6 +926,22 @@ var UI = (function () {
       if (t.dataset.acDo) {
         var who = bld.slice(3), f = Sim.onFlight(S, who);
         if (t.dataset.acDo === 'show' && f) showFlight(f); else { only = S.fleet.length > 1 ? who : null; clearRows(); setMode('jobs'); }
+        return;
+      }
+      if (t.dataset.focus) {
+        var fee = Sim.focusFee(S);
+        if (fee && !t.dataset.armed) {
+          var said = t.textContent; t.dataset.armed = 1; t.textContent = 'Click again to pay ' + money(fee);
+          setTimeout(function () { delete t.dataset.armed; t.textContent = said; }, 3500);
+          return;
+        }
+        delete t.dataset.armed;
+        t.disabled = true;
+        Store.focus(t.dataset.focus).then(function () {
+          Prefs.play('sndBuy');
+          toast('Your airline is now a ' + FOCUS_BY_ID[t.dataset.focus].name.toLowerCase(), 'good');
+          renderAll();
+        }).catch(function (x) { toast(x.message, 'bad'); t.disabled = false; renderAll(); });
         return;
       }
       if (t.dataset.lot) { pickBld('lot' + t.dataset.lot); return; }

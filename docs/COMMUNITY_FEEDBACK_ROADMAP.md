@@ -19,6 +19,8 @@ Treat this as a durable source of ideas and validation questions. Do not impleme
 | Infrastructure | [data.js](../src/data.js), [0010](../supabase/migrations/0010_lots.sql) | Office, gates, hangar, fuel farm, cargo shed; six optional lots and eight building types including solar, mail, shops, academy, weather, hotel, cold store and station. Extend, not duplicate. |
 | Contracts | [contracts.js](../src/contracts.js), [0011](../supabase/migrations/0011_contracts.sql) | Reputation, deadline, multiple legs, progress, on-way counts and two active contracts exist. README says contracts tested locally only; verify live deployment separately. Competitive bids and alliances not built. |
 | Fleet and progression | [ui.js](../src/ui.js), [accounts.js](../src/accounts.js), [prefs.js](../src/prefs.js) | Aircraft art, current/next flight, XP progress, fleet economics, saved market sort, configurable notifications and ranking exist. Level cap 40. No wear, resale market or alliances identified in current implementation. |
+| World events | [data.js](../src/data.js), [sim.js](../src/sim.js), [0013](../supabase/migrations/0013_world_events_and_focus.sql) | Twelve clock-derived regional events (trade fair, cup final, festival, harvest, airlift, holiday season, summit, strike, fog, runway works) move the pay of jobs within reach of a host airport, shown on the board, the map and the flight preview. Build demand-feedback and world projects on this, don't duplicate it. |
+| Strategic identity | [data.js](../src/data.js), [sim.js](../src/sim.js), [0013](../supabase/migrations/0013_world_events_and_focus.sql) | Airline focus from level 5: regional network, freight division, long haul, charter and tours, training airline. Pay and XP trade-offs only, no unlocks; first choice free, later changes cost 25,000 × level². Research and specialist staff should extend this, not replace it. |
 | Clock and authority | [ARCHITECTURE.md](ARCHITECTURE.md), [README](../README.md) | 60× clock, timestamp-derived movement, private schema/RPC writes, atomic claims and JS/SQL parity. Offline catch-up limited to 48 game-hours. |
 
 This is a repository/documentation review, not a deployment or end-to-end playtest. “Implemented” does not guarantee current production availability.
@@ -162,10 +164,10 @@ Extend existing global map, route previews and airport selection. Test pan at ed
 
 ### Progression, research and strategic identity
 
-**Priority:** P2 · **Status:** Partial  
+**Priority:** P2 · **Status:** Partial — specialization shipped  
 **Source IDs (net votes):** #17 (8), #64 (4), #71 (4), #80 (4), #81 (3), #89 (3), #94 (3), #129 (2), #135 (2), #137 (1), #151 (0), #159 (0), #169 (-2).
 
-Existing XP progress, level cap 40 and flight academy are not new work. The central effective bonus breakdown is **done**: Accounts → Statistics → What your airport adds lists every building and lot bonus once, grouped by what it changes, with capped groups showing both the raw total and what is actually paid (Sim.bonuses() in src/sim.js). Still to add: specialist staff, activity milestones and research with time/cost and meaningful specialization trade-offs (regional, low-cost, premium, cargo, charter, hub). Review late-game ladder and cosmetics before raising cap. Do not copy the other game's exam or skill gates blindly; ensure accessible research tree pan/zoom.
+Existing XP progress, level cap 40 and flight academy are not new work, and neither is specialization: airline focus (regional network, freight division, long haul, charter and tours, training airline) ships in [0013](../supabase/migrations/0013_world_events_and_focus.sql) as pay and XP trade-offs with no unlocks. The central effective bonus breakdown is **done**: Accounts → Statistics → What your airport adds lists every building and lot bonus once, grouped by what it changes, with capped groups showing both the raw total and what is actually paid (Sim.bonuses() in src/sim.js). Still to add: specialist staff, activity milestones and research with time/cost; extend the existing focus trade-offs rather than adding a second, parallel set (low-cost, premium and hub are the obvious next ones). Review late-game ladder and cosmetics before raising cap. Do not copy the other game's exam or skill gates blindly; ensure accessible research tree pan/zoom.
 
 ### Community, accessibility and statistics
 
@@ -183,10 +185,10 @@ Existing train station and bus and coach station are passenger-pay bonuses, not 
 
 ### Player-driven demand and world projects
 
-**Priority:** P3 · **Status:** Exploration  
+**Priority:** P3 · **Status:** Exploration — world events shipped  
 **Source IDs (net votes):** #95 (3), #113 (2), #142 (1).
 
-Investigate bounded passenger/cargo demand feedback and cooperative airport runway, terminal or regional connectivity projects. Recognize materials/logistics as well as cash contributions. Avoid a full factory/rail economy until the core flight loop is strong; keep regional projects appropriate to aviation.
+Clock-derived world events ([0013](../supabase/migrations/0013_world_events_and_focus.sql)) already move regional demand without storing anything, and are the place to hang further demand work. Investigate bounded passenger/cargo demand feedback and cooperative airport runway, terminal or regional connectivity projects. Recognize materials/logistics as well as cash contributions. Avoid a full factory/rail economy until the core flight loop is strong; keep regional projects appropriate to aviation.
 
 ## First-party community feature board — early P1, parallel track
 

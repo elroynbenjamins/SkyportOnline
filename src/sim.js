@@ -341,23 +341,103 @@ var Sim = (function () {
       id: win + ':' + idx, win: win, A: A, B: B, dist: Math.round(dist),
       cargo: cargo, want: want, load: load, cong: cong, mult: congMult,
       congDrop: Math.round((1 - congMult) * 100), urgent: urgency > 1, urgency: urgency,
-      openAt: open, rivalAt: rivalAt, rival: rivals[Math.floor(rnd(seed ^ 0x6666) * rivals.length)] || ''
+      openAt: open, rivalAt: rivalAt, rival: rivals[Math.floor(rnd(seed ^ 0x6666) * rivals.length)] || '',
+      event: eventFor(A, B, cargo, open)
     };
     return o;
   }
 
-  /* ---- POP-UP EVENTS (stage E1, see docs/EVENTS_DESIGN.md) ----------
-     One short-lived job offered to one airline. Stored no more than the
-     slot board is: an id says which airline and which window, and both
-     sides regenerate the rest from the seed.
+  /* ---- 5b. WHAT IS HAPPENING IN THE WORLD ---- */
 
-     Where it leaves from is NOT in the seed. The seed decides what the
-     job is; the origin is any airport where that airline actually has an
-     aircraft, which the server checks against its own fleet rows. So the
-     choice of origin is presentation, and the eligibility check is the
-     real rule — a client that asks for an airport it has nobody at gets
-     nothing, however the id was built.
-     Mirrored in aerovia.popup(). */
+  var EVENT_STEP = EVENT_STEP_H * 3600000;
+  var EVENT_MS = EVENT_LIVE * EVENT_STEP;
+  var EVENT_WEIGHT = 0;
+  EVENTS.forEach(function (e) { EVENT_WEIGHT += e.w; });
+
+  var eventCache = {};
+  function buildEvent(n) {
+    var c = eventCache[n];
+    if (c) return c;
+    var seed = (Math.imul(n, 0x9e3779b1) ^ 0x4b1d) >>> 0;
+    var r = rnd(seed ^ 0x2e45) * EVENT_WEIGHT, kind = EVENTS[EVENTS.length - 1];
+    for (var i = 0; i < EVENTS.length; i++) { r -= EVENTS[i].w; if (r <= 0) { kind = EVENTS[i]; break; } }
+    c = eventCache[n] = {
+      n: n, kind: kind, at: AIRPORTS[aiCityIndex(seed, 3)],
+      power: 0.80 + rnd(seed ^ 0x3d1f) * 0.50,
+      from: n * EVENT_STEP, to: n * EVENT_STEP + EVENT_MS, near: {}
+    };
+    return c;
+  }
+  function eventsAt(t) {
+    var last = Math.floor(t / EVENT_STEP), out = [];
+    for (var n = Math.max(0, last - EVENT_LIVE + 1); n <= last; n++) out.push(buildEvent(n));
+    if (out.length) {
+      var floor = out[0].n - EVENT_LIVE;
+      Object.keys(eventCache).forEach(function (k) { if (+k < floor) delete eventCache[k]; });
+    }
+    return out;
+  }
+  function eventReaches(e, a) {
+    var v = e.near[a.code];
+    if (v === undefined) v = e.near[a.code] = gcDistance(e.at, a) <= e.kind.km;
+    return v;
+  }
+  function eventOn(e, A, B, cargo) {
+    var fx = (cargo ? e.kind.cargo : e.kind.pax) * e.power;
+    if (!fx) return 0;
+    return eventReaches(e, A) || eventReaches(e, B) ? fx : 0;
+  }
+  function eventFor(A, B, cargo, t) {
+    var list = eventsAt(t), best = null, bv = 0;
+    for (var i = 0; i < list.length; i++) {
+      var fx = eventOn(list[i], A, B, cargo);
+      if (Math.abs(fx) > Math.abs(bv)) { bv = fx; best = list[i]; }
+    }
+    return best ? { e: best, fx: bv, mult: 1 + bv } : null;
+  }
+  function offerOpen(win, idx) {
+    var seed = Math.imul(win, 0x85ebca77) ^ Math.imul(idx, 0xc2b2ae3d);
+    return win * WINDOW_MS + Math.floor(rnd(seed ^ 0x4444) * WINDOW_MS * 0.8);
+  }
+  function offerEvent(id, A, B, cargo) {
+    var bits = String(id).split(':');
+    return eventFor(A, B, cargo, offerOpen(parseInt(bits[0], 10), parseInt(bits[1], 10)));
+  }
+  function eventsNear(where, t, km) {
+    return eventsAt(t).filter(function (e) {
+      return where.some(function (a) { return gcDistance(e.at, a) <= e.kind.km + (km || 0); });
+    });
+  }
+
+  /* ---- 5c. WHAT KIND OF AIRLINE YOURS IS ---- */
+
+  function focusFx(s, key) {
+    var f = s && FOCUS_BY_ID[s.focus];
+    return (f && f.fx[key]) || 0;
+  }
+  function focusPay(s, pay, dist, cargo, rush) {
+    var m = 1 + focusFx(s, 'all') + (cargo ? focusFx(s, 'cargo') : focusFx(s, 'pax')) +
+            (dist < SHORT_KM ? focusFx(s, 'short') : dist >= LONG_KM ? focusFx(s, 'long') : 0) +
+            (rush ? focusFx(s, 'rush') : 0);
+    return Math.round(pay * Math.max(0.25, m));
+  }
+  function focusFee(s) { return s.focus ? FOCUS_FEE * levelOf(s.xp) * levelOf(s.xp) : 0; }
+  function setFocus(s, id) {
+    if (!FOCUS_BY_ID[id]) return 'Unknown focus.';
+    if (levelOf(s.xp) < FOCUS_GATE) return 'Needs level ' + FOCUS_GATE + '.';
+    if (s.focus === id) return 'That is already what your airline does.';
+    var fee = focusFee(s);
+    if (fee > s.cash) return 'Not enough cash.';
+    if (fee) {
+      s.cash -= fee;
+      record(s, { at: Date.now(), kind: 'focus', n: 1, amount: -fee, what: 'Became a ' + FOCUS_BY_ID[id].name.toLowerCase() });
+    }
+    s.focus = id; s.focusAt = Date.now();
+    save(s);
+    return null;
+  }
+
+  /* ---- POP-UP EVENTS ---- */
 
   function popupWindowOf(t) { return Math.floor(t / Events.POPUP.windowMs); }
 
@@ -369,7 +449,7 @@ var Sim = (function () {
     var A = AIRPORT_BY_CODE[code];
     if (!A) return null;
     var seed = popupSeed(key, win);
-    if (rnd(seed ^ 0x0e01) >= Events.POPUP.chance) return null;        // a quiet window
+    if (rnd(seed ^ 0x0e01) >= Events.POPUP.chance) return null;
     var kinds = Events.POPUP.kinds;
     var kind = kinds[Math.floor(rnd(seed ^ 0x0e02) * kinds.length) % kinds.length];
     var list = jobsNear(A), B;
@@ -380,10 +460,6 @@ var Sim = (function () {
     if (!B) return null;
     var dist = gcDistance(A, B);
 
-    /* The premium, and the ceiling on it. premiumMin..premium is the
-       range, the kind's lift scales it down, and the cap is applied
-       again afterwards because a cap you only apply to the input is not
-       a cap. */
     var span = Events.POPUP.premium - Events.POPUP.premiumMin;
     var premium = Math.min(Events.POPUP.premium,
       (Events.POPUP.premiumMin + rnd(seed ^ 0x0e05) * span) * kind.lift);
@@ -401,14 +477,10 @@ var Sim = (function () {
     };
   }
 
-  /* The pop-up on offer right now, or null. Returns nothing at all while
-     the stage flag is off, which is how E1 ships dark. */
   function popupFor(s, t) {
     if (!Events.POPUP.enabled) return null;
     var key = s.airlineId || ('local:' + s.carrier), win = popupWindowOf(t);
     if (s.claims['p' + win] || (s.popupsDeclined || {})['p' + win]) return null;
-    /* Offered from wherever an aircraft of yours is standing, nearest the
-       seed's choice. An aircraft in the air is not standing anywhere. */
     var at = [];
     s.fleet.forEach(function (a) {
       if (!onFlight(s, a.id) && !nextUp(s, a.id)) at.push(whereIs(s, a).code);
@@ -426,7 +498,7 @@ var Sim = (function () {
      A bigger aircraft earns more, but only up to what the job is worth. */
   function grossFor(o, ty) {
     var rate = Math.min(ty.ratePerKm, o.want.ratePerKm * 1.12);
-    return Math.round(o.dist * rate * (0.70 + 0.30 * o.load) * o.mult * o.urgency);
+    return Math.round(o.dist * rate * (0.70 + 0.30 * o.load) * o.mult * o.urgency * (o.event ? o.event.mult : 1));
   }
 
   /* When an aircraft can next take off: now, or after it lands and turns round. */
@@ -493,7 +565,7 @@ var Sim = (function () {
       v: 1, clock: TIME_SCALE, carrier: name || 'Westermaat', home: home || 'AMS', color: paintOf(color).id, seen: {},
       cash: START_CASH, xp: 0,
       buildings: { office:1, gates:1, hangar:1, fuel:1, cargo:1 },
-      lots: [], contracts: [], reps: {}, signed: [],
+      lots: [], contracts: [], reps: {}, signed: [], focus: null, focusAt: 0,
       fleet: [ { id:'WE101', type:'do228', freeAt: t, at: home || 'AMS', since: Date.now(), cond: 100, hours: 0 } ],
       flights: [], claims: {}, log: [],
       book: [ { at: Date.now(), kind: 'grant', n: 1, amount: START_CASH } ], bookSince: Date.now(),
@@ -520,6 +592,7 @@ var Sim = (function () {
         s.seen = {}; s.book.concat(s.log).forEach(function (e) { if (e.to && !s.seen[e.to]) stamp(s, e); });
       }
       if (!s.crew) staffUp(s);
+      if (s.focus === undefined) { s.focus = null; s.focusAt = 0; }
       return newClock(s);
     } catch (e) { return freshSave(); }
   }
@@ -741,7 +814,7 @@ var Sim = (function () {
     if (offer.cargo) p *= (1 + effect(s, 'cargoBoost'));
     var home = offer.A.code === s.home || offer.B.code === s.home;
     p = Math.round(p) * (1 + (offer.cargo ? (home ? lotFx(s, 'cold') : 0) : surfaceFx(s) + (home ? lotFx(s, 'shops') : 0)));
-    return Math.round(p + (offer.cargo ? 0 : lotFx(s, 'mail')));
+    return focusPay(s, Math.round(p + (offer.cargo ? 0 : lotFx(s, 'mail'))), offer.dist, offer.cargo, !!offer.urgent);
   }
 
   /* ---- the lots across the road ----
@@ -751,13 +824,10 @@ var Sim = (function () {
   function lotOf(s, kind) { return (s.lots || []).filter(function (l) { return l && l.b === kind; })[0] || null; }
   function lotFx(s, kind) { var l = lotOf(s, kind); return l ? LOT_BY_ID[kind].fx[l.lv - 1] : 0; }
   function landOwned(s) { return (s.lots || []).filter(Boolean).length; }
-  /* How easily travellers reach you from the ground. The bus station and the
-     train station add up, to no more than SURFACE_CAP: two ways to the same
-     door are worth less than twice one way. Mirrored by aerovia.surface_fx(). */
   function surfaceFx(s) {
     return Math.min(SURFACE_CAP, SURFACE_LOTS.reduce(function (n, k) { return n + lotFx(s, k); }, 0));
   }
-  function xpFor(s, dist) { return Math.round(Math.max(12, Math.round(dist / 3)) * (1 + lotFx(s, 'school'))); }
+  function xpFor(s, dist) { return Math.round(Math.max(12, Math.round(dist / 3)) * (1 + lotFx(s, 'school')) * (1 + focusFx(s, 'xp'))); }
   /* What is in the hotel safe. Real time, like the books. */
   function rent(s) {
     var l = lotOf(s, 'hotel');
@@ -1288,6 +1358,9 @@ var Sim = (function () {
     levelOf:levelOf, xpForLevel:xpForLevel, effect:effect, MAX_LEVEL:40,
     findAc:findAc, onFlight:onFlight, nextUp:nextUp, readyAt:readyAt, cancelNext:cancelNext,
     accept:accept, flightPos:flightPos, buy:buy, upgrade:upgrade,
+    EVENT_LIVE:EVENT_LIVE, EVENT_STEP:EVENT_STEP, EVENT_MS:EVENT_MS, buildEvent:buildEvent, eventsAt:eventsAt, eventsNear:eventsNear,
+    eventFor:eventFor, eventOn:eventOn, eventReaches:eventReaches, offerEvent:offerEvent, offerOpen:offerOpen,
+    focusFx:focusFx, focusPay:focusPay, focusFee:focusFee, setFocus:setFocus, FOCUS_GATE:FOCUS_GATE,
     band:band, grounded:grounded, inCare:inCare, busy:busy, careQuote:careQuote, service:service, homeQuote:homeQuote, flyHome:flyHome,
     valueOf:valueOf, salePrice:salePrice, sell:sell, USED_WINDOW:USED_WINDOW, buildUsed:buildUsed, usedBoard:usedBoard, usedWin:usedWin, buyUsed:buyUsed,
     LOTS:LOTS, lotAct:lotAct, lotOf:lotOf, lotFx:lotFx, surfaceFx:surfaceFx, SURFACE_CAP:SURFACE_CAP, SURFACE_LOTS:SURFACE_LOTS,

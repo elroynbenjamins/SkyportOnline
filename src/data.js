@@ -334,10 +334,7 @@ const CLIENTS = [
   { name:'Silk & Sail',      what:'Tours and cruises' }
 ];
 
-/* What an airline can be painted in. Stored by name, never as a value, so
-   nothing another player sends can end up in a style. White lettering reads
-   on all of them, and none is the yellow of a pick-up. Names are mirrored
-   in 0013_identity.sql. */
+/* What an airline can be painted in. */
 const PAINTS = [
   { id:'green',  name:'Green',  hex:'#0a8558' }, { id:'teal',   name:'Teal',     hex:'#0b7a8a' },
   { id:'blue',   name:'Blue',   hex:'#1f63c6' }, { id:'violet', name:'Violet',   hex:'#5a4fcf' },
@@ -345,6 +342,41 @@ const PAINTS = [
   { id:'red',    name:'Red',    hex:'#c0392b' }, { id:'slate',  name:'Graphite', hex:'#46535e' }
 ];
 function paintOf(id) { return PAINTS.filter(function (p) { return p.id === id; })[0] || PAINTS[0]; }
+
+/* ---- what is happening in the world ---- */
+const EVENT_LIVE = 12;
+const EVENT_STEP_H = 1;
+const EVENTS = [
+  { id:'fair',     name:'Trade fair',        what:'Exhibitors and buyers fly in for the week.',            pax: .32, cargo: .08, km:420, w:10 },
+  { id:'final',    name:'Cup final',         what:'Two cities empty out towards one stadium.',             pax: .44, cargo:   0, km:300, w: 7 },
+  { id:'festival', name:'Music festival',    what:'A field outside town fills up for three days.',         pax: .26, cargo: .06, km:260, w: 9 },
+  { id:'harvest',  name:'Harvest rush',      what:'Flowers, fruit and fish have to be in a shop tomorrow.', pax:  0, cargo: .36, km:380, w: 9 },
+  { id:'relief',   name:'Relief airlift',    what:'Aid agencies are chartering everything with a hold.',   pax: .10, cargo: .48, km:440, w: 5 },
+  { id:'holiday',  name:'Holiday season',    what:'Half the region is going somewhere warm.',              pax: .22, cargo: .04, km:480, w: 8 },
+  { id:'summit',   name:'State summit',      what:'Delegations, press and security, all at short notice.', pax: .38, cargo:-.05, km:240, w: 5 },
+  { id:'strike',   name:'Ground crew strike', what:'Half the stands are closed and nobody wants to turn round here.', pax:-.24, cargo:-.20, km:220, w: 6 },
+  { id:'fog',      name:'Fog',               what:'Low visibility, slots slip and passengers rebook.',     pax:-.18, cargo:-.12, km:300, w: 7 },
+  { id:'works',    name:'Runway works',      what:'One runway is dug up, so fewer movements get in.',      pax:-.28, cargo:-.26, km:160, w: 4 }
+];
+const EVENT_BY_ID = {}; EVENTS.forEach(function(e){ EVENT_BY_ID[e.id] = e; });
+
+/* ---- what kind of airline yours is ---- */
+const FOCUS_GATE = 5;
+const FOCUS_FEE = 25000;
+const SHORT_KM = 700, LONG_KM = 1800;
+const FOCUSES = [
+  { id:'regional', name:'Regional network', blurb:'Many short legs, flown well. Feeder work and commuter traffic pay for themselves; nobody asks you to cross an ocean.',
+    fx:{ short: .16, long:-.12 } },
+  { id:'freight',  name:'Freight division', blurb:'Holds before seats. Shippers know your name, travel agents do not.',
+    fx:{ cargo: .17, pax:-.07 } },
+  { id:'longhaul', name:'Long haul',        blurb:'Thin, long routes other carriers will not keep open. The short stuff is beneath your cost base.',
+    fx:{ long: .22, short:-.14 } },
+  { id:'charter',  name:'Charter and tours', blurb:'A phone that rings at midnight. Rush jobs are your bread; scheduled freight is somebody else\u2019s.',
+    fx:{ rush: .38, cargo:-.10 } },
+  { id:'academy',  name:'Training airline',  blurb:'Every flight is a lesson. You learn faster than anyone and charge a little less for the privilege.',
+    fx:{ xp: .13, all:-.05 } }
+];
+const FOCUS_BY_ID = {}; FOCUSES.forEach(function(f){ FOCUS_BY_ID[f.id] = f; });
 
 /* Computer airlines: they fill the world while there are few players. Online,
    one leaves for every active player, from the end of this list, until

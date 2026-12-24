@@ -489,7 +489,7 @@ var Sim = (function () {
 
   function freshSave(name, home, color) {
     var t = now();
-    return {
+    return staffUp({
       v: 1, clock: TIME_SCALE, carrier: name || 'Westermaat', home: home || 'AMS', color: paintOf(color).id, seen: {},
       cash: START_CASH, xp: 0,
       buildings: { office:1, gates:1, hangar:1, fuel:1, cargo:1 },
@@ -497,8 +497,9 @@ var Sim = (function () {
       fleet: [ { id:'WE101', type:'do228', freeAt: t, at: home || 'AMS', since: Date.now(), cond: 100, hours: 0 } ],
       flights: [], claims: {}, log: [],
       book: [ { at: Date.now(), kind: 'grant', n: 1, amount: START_CASH } ], bookSince: Date.now(),
-      seenAt: t, nextReg: 102, used: []
-    };
+      seenAt: t, nextReg: 102, used: [],
+      crew: [], nextCrew: 1, hired: []
+    });
   }
   function hasSave() {
     try { return JSON.parse(localStorage.getItem(KEY)).v === 1; } catch (e) { return false; }
@@ -514,10 +515,11 @@ var Sim = (function () {
       if (!s.contracts) { s.contracts = []; s.reps = {}; s.signed = []; }
       if (!s.color) s.color = PAINTS[0].id;
       if (!s.used) s.used = [];
-      s.fleet.forEach(function (a) { if (a.cond == null) { a.cond = 100; a.hours = 0; } });      // from before aircraft wore
-      if (!s.seen) {                                                         // the stamps it can still prove
+      s.fleet.forEach(function (a) { if (a.cond == null) { a.cond = 100; a.hours = 0; } });
+      if (!s.seen) {
         s.seen = {}; s.book.concat(s.log).forEach(function (e) { if (e.to && !s.seen[e.to]) stamp(s, e); });
       }
+      if (!s.crew) staffUp(s);
       return newClock(s);
     } catch (e) { return freshSave(); }
   }
@@ -917,10 +919,190 @@ var Sim = (function () {
      This is the whole of "offline progression" — a catch-up pass, not a
      background job. */
 
+  /* ---- 6c. THE PEOPLE -------------------------------------------------
+     Pilots and cabin crew belong to an aircraft, mechanics to the hangar.
+     Nothing about them is ticked either: the six people looking for work
+     at your airport are a function of the clock, experience is added when
+     a flight lands, and a course finishes because its end time has passed,
+     not because anything ran while you were away.
+
+     They change no money and no XP anywhere in this pass. See
+     docs/PERSONNEL.md for what they are allowed to affect later. */
+
+  var CREW_WINDOW_MS = CREW_WINDOW_H * 3600000;
+  function crewWin() { return Math.floor(now() / CREW_WINDOW_MS); }
+  /* One of the six people on offer in a window. Senior people are grown,
+     not recruited: nobody turns up with more than three stars. */
+  function candidate(win, idx) {
+    var seed = hash2(win, idx + 1), star = 1 + Math.floor(rnd(hash2(seed, 7)) * 3);
+    /* Age follows the stars: a one-star is somebody starting out, a
+       three-star has a career behind them. */
+    var age = 23 + (star - 1) * 6 + hash2(seed, 13) % 16;
+    /* The six walk in with six different names: the steps 5 and 7 are prime
+       to the two lists, so consecutive idx never land on the same one. */
+    var first = CREW_FIRST[(hash2(win, 3) + idx * 5) % CREW_FIRST.length];
+    var last  = CREW_LAST[(hash2(win, 5) + idx * 7) % CREW_LAST.length];
+    return { id: win + ':' + idx, role: CREW_ROLES[idx % CREW_ROLES.length].id, name: first + ' ' + last,
+             age: age, xp: CREW_STARS[star - 1] };
+  }
+  function crewBoard(s) {
+    var win = crewWin(), out = [], i;
+    for (i = 0; i < CREW_POOL; i++) out.push(candidate(win, i));
+    return out.filter(function (c) { return (s.hired || []).indexOf(c.id) < 0; });
+  }
+  function crewStars(xp) {
+    var n = 1, i;
+    for (i = 1; i < CREW_STARS.length; i++) if (xp >= CREW_STARS[i]) n = i + 1;
+    return n;
+  }
+  /* The rank is the star said out loud. Derived, never stored. */
+  function crewRank(role, stars) { return CREW_RANKS[role][Math.max(1, Math.min(5, stars)) - 1]; }
+  /* A hash of the person's own name, so where they come from and what they
+     did before cost nothing to store and need no agreement with a server. */
+  function nameSeed(c) {
+    var h = 0x811c9dc5, t = (c.name || '') + '|' + c.role + '|' + (c.age || 0), i;
+    for (i = 0; i < t.length; i++) h = hash2(h, t.charCodeAt(i));
+    return h;
+  }
+  function crewPast(c) { return CREW_PAST[c.role][nameSeed(c) % CREW_PAST[c.role].length]; }
+  function crewFrom(c) { return AIRPORTS[hash2(nameSeed(c), 91) % AIRPORTS.length].city; }
+  function courseName(k, role) { return k.names[role]; }
+  function courseDone(c, id) { return (c.done || []).indexOf(id) >= 0; }
+  function crewNext(xp) {                                  // XP still to go, or 0 at the top
+    var s = crewStars(xp);
+    return s >= CREW_STARS.length ? 0 : CREW_STARS[s] - xp;
+  }
+  function crewList(s) { return s.crew || (s.crew = []); }
+  function crewOfRole(s, role) { return crewList(s).filter(function (c) { return c.role === role; }); }
+  function findCrew(s, id) { return crewList(s).filter(function (c) { return c.id === id; })[0] || null; }
+  /* Who is on an aircraft, by role. */
+  function crewOn(s, acId) {
+    var out = {};
+    crewList(s).forEach(function (c) { if (c.ac === acId) out[c.role] = c; });
+    return out;
+  }
+  /* The roster is locked from the moment a flight is booked until it lands,
+     so the people on board are the ones who were on board at the gate. */
+  function crewBusy(s, acId) { return !!(onFlight(s, acId) || nextUp(s, acId)); }
+  function crewCap(s, role) { return role === 'mech' ? s.buildings.hangar + 1 : s.fleet.length + 2; }
+  function crewFull(s, role) {
+    return role === 'mech'
+      ? 'Your hangar has room for ' + crewCap(s, 'mech') + '. Upgrade it to take on more.'
+      : 'You have as many as your fleet needs. Another aircraft makes room for more.';
+  }
+  function hire(s, id) {
+    if (levelOf(s.xp) < CREW_GATE) return 'You can take people on from level ' + CREW_GATE + '.';
+    var c = crewBoard(s).filter(function (x) { return x.id === id; })[0];
+    if (!c) return 'They have taken another job.';
+    if (crewOfRole(s, c.role).length >= crewCap(s, c.role)) return crewFull(s, c.role);
+    s.nextCrew = s.nextCrew || 1;
+    crewList(s).push({ id: 'p' + s.nextCrew++, role: c.role, name: c.name, age: c.age, xp: c.xp,
+                       ac: null, until: 0, course: null, done: [], legs: 0, hired: Date.now() });
+    s.hired = (s.hired || []).filter(function (x) { return parseInt(x, 10) >= crewWin(); }).concat(c.id);
+    return null;
+  }
+  function dismiss(s, crewId) {
+    var c = findCrew(s, crewId);
+    if (!c) return 'No such person.';
+    if (c.until) return c.name + ' is away on a course you paid for.';
+    if (c.ac && crewBusy(s, c.ac)) return c.name + ' is rostered on ' + c.ac + ' until it lands.';
+    s.crew = crewList(s).filter(function (x) { return x !== c; });
+    return null;
+  }
+  /* Put somebody on an aircraft, or pass '' to take them off. One pilot and
+     one cabin crew per aircraft; whoever held the seat steps aside. */
+  function assign(s, crewId, acId) {
+    var c = findCrew(s, crewId);
+    if (!c) return 'No such person.';
+    if (c.role === 'mech') return 'Mechanics look after the whole fleet from your hangar.';
+    if (c.until) return c.name + ' is away on a course.';
+    if (c.ac && crewBusy(s, c.ac)) return c.name + ' is rostered on ' + c.ac + ' until it lands.';
+    if (!acId) { c.ac = null; return null; }
+    if (!findAc(s, acId)) return 'No such aircraft.';
+    if (crewBusy(s, acId)) return acId + ' has a flight booked. Change its roster once it is back.';
+    var held = crewOn(s, acId)[c.role];
+    if (held && held !== c) held.ac = null;
+    c.ac = acId;
+    return null;
+  }
+  function train(s, crewId, courseId) {
+    var c = findCrew(s, crewId), k = CREW_COURSE_BY_ID[courseId];
+    if (!c || !k) return 'No such course.';
+    if (c.until) return c.name + ' is already on a course.';
+    if (courseDone(c, k.id)) return c.name + ' has taken that course.';
+    if (crewStars(c.xp) < k.star) return 'That course is for ' + k.star + ' stars and up.';
+    if (!crewNext(c.xp)) return c.name + ' has nothing left to learn here.';
+    if (c.ac && crewBusy(s, c.ac)) return c.name + ' cannot leave while ' + c.ac + ' is flying.';
+    if (s.cash < k.cost) return 'Not enough cash.';
+    s.cash -= k.cost;
+    c.ac = null; c.until = now() + k.hours * 3600000; c.course = k.id;
+    record(s, { at: Date.now(), kind: 'crew', n: 1, amount: -k.cost, what: courseName(k, c.role) + ' for ' + c.name });
+    return null;
+  }
+  /* A flight landed: the two on board learned something, and the mechanics
+     who turned it round learned a little from every one. */
+  function crewLanded(s, acId, dist) {
+    var gain = Math.max(6, Math.round(dist / 12));
+    crewList(s).forEach(function (c) {
+      if (c.until) return;
+      if (c.role === 'mech') c.xp += 3;
+      else if (c.ac === acId) { c.xp += gain; c.legs = (c.legs || 0) + 1; }
+    });
+  }
+  /* Courses end because their end time has passed. */
+  function crewBack(s) {
+    var t = now();
+    crewList(s).forEach(function (c) {
+      if (!c.until || c.until > t) return;
+      var k = CREW_COURSE_BY_ID[c.course];
+      c.xp += k ? k.xp : 0; c.until = 0; c.course = null;
+      if (k) c.done = (c.done || []).concat(k.id);
+    });
+  }
+  /* Somebody for each seat of a new airline, and for the fleet of a save
+     from before there were people. Nobody starts out unstaffed. */
+  function staffUp(s) {
+    crewList(s);
+    s.nextCrew = s.nextCrew || 1;
+    s.hired = s.hired || [];
+    s.fleet.forEach(function (a, n) {
+      ['pilot', 'cabin'].forEach(function (role, i) {
+        if (crewOn(s, a.id)[role]) return;
+        var seed = hash2(hash32(n * 7 + (s.home || 'AMS').charCodeAt(0) * 101), s.nextCrew);
+        var name = CREW_FIRST[(hash2(seed, 11) + i * 5) % CREW_FIRST.length] + ' ' +
+                   CREW_LAST[(hash2(seed, 29) + i * 7) % CREW_LAST.length];
+        s.crew.push({ id: 'p' + s.nextCrew++, role: role, name: name, age: 29 + hash2(seed, 17 + i) % 16,
+                      xp: CREW_STARS[1], ac: a.id, until: 0, course: null, done: [], legs: 0, hired: Date.now() });
+      });
+    });
+    return s;
+  }
+
+  /* Who went up a star while that pass ran. Flying and courses both lead
+     here, so a promotion is noticed once however it was earned. */
+  function crewWas(s) {
+    var was = {};
+    crewList(s).forEach(function (c) { was[c.id] = crewStars(c.xp); });
+    return was;
+  }
+  function crewRisen(s, was, t) {
+    var out = [];
+    crewList(s).forEach(function (c) {
+      var now2 = crewStars(c.xp);
+      if (was[c.id] && now2 > was[c.id]) {
+        out.push({ at: t, kind: 'crew', amount: 0, by: 'you',
+                   text: c.name + ' is now ' + (/^[AEIOU]/.test(crewRank(c.role, now2)) ? 'an ' : 'a ') + crewRank(c.role, now2).toLowerCase() });
+      }
+    });
+    return out;
+  }
+
   var OFFLINE_CAP_MS = 48 * 3600000;        // at most 48 game-hours of catch-up
 
   function resolve(s) {
     var t = now(), events = [], landed = [];
+    var stars = crewWas(s);
+    crewBack(s);                                          // courses whose end time has passed
     /* An aircraft idle since before the cap is treated as having sat on the
        apron: it starts earning from the edge of the window, not from 1970. */
     var floorT = t - OFFLINE_CAP_MS;
@@ -935,6 +1117,7 @@ var Sim = (function () {
         s.xp += xpFor(s, f.dist);
         var ac = findAc(s, f.acId);
         if (ac) { ac.freeAt = f.arriveAt + effect(s, 'turnaround'); ac.at = f.to; wear(ac, f.arriveAt - f.departAt); }
+        crewLanded(s, f.acId, f.dist);
         events.push({ at: f.arriveAt, kind: 'landed', text: f.acId + ' ' + f.from + '→' + f.to,
                       amount: f.pay - f.cost, by: f.by || 'you', ac: f.acId, to: f.to });
         landed.push({ at: toReal(f.arriveAt), kind: 'flight', n: 1, ac: f.acId, from: f.from, to: f.to, cargo: !!f.cargo, by: 'you',
@@ -990,6 +1173,7 @@ var Sim = (function () {
                         by: 'scheduler', pay: gross, cost: cost, fee: gross - pay, dist: o.dist, ferry: 0, dur: dur / TIME_SCALE });
           ac.freeAt = ac.freeAt + dur + effect(s, 'turnaround');
           ac.at = o.B.code; wear(ac, dur);
+          crewLanded(s, ac.id, o.dist);
           events.push({ at: ac.freeAt, kind: 'landed', text: ac.id + ' ' + o.A.code + '→' + o.B.code,
                         amount: pay - cost, by: 'scheduler' });
           did = true;
@@ -1004,6 +1188,7 @@ var Sim = (function () {
       if (parseInt(k, 10) < win - 2) delete s.claims[k];
     });
 
+    events = events.concat(crewRisen(s, stars, t));
     events.sort(function (a, b) { return b.at - a.at; });
     landed.sort(function (a, b) { return a.at - b.at; }).forEach(function (e) { record(s, e); });
     tidyBook(s);
@@ -1109,6 +1294,10 @@ var Sim = (function () {
     landOwned:landOwned, rent:rent, refund:refund, xpFor:xpFor, bonuses:bonuses,
     CONTRACT_WINDOW:CONTRACT_WINDOW, CONTRACT_SLOTS:CONTRACT_SLOTS, buildContract:buildContract, contractBoard:contractBoard, contractWin:contractWin, repOf:repOf, contractOut:contractOut,
     contractQuote:contractQuote, signContract:signContract, flyContract:flyContract, dropContract:dropContract, refusal:refusal,
-    schedPick:schedPick, flightCost:flightCost, flightPay:flightPay, grossFor:grossFor, nearby:nearby
+    schedPick:schedPick, flightCost:flightCost, flightPay:flightPay, grossFor:grossFor, nearby:nearby,
+    CREW_WINDOW_MS:CREW_WINDOW_MS, crewWin:crewWin, candidate:candidate, crewBoard:crewBoard, crewStars:crewStars, crewNext:crewNext,
+    crewList:crewList, crewOfRole:crewOfRole, findCrew:findCrew, crewOn:crewOn, crewBusy:crewBusy, crewCap:crewCap, crewFull:crewFull,
+    hire:hire, dismiss:dismiss, assign:assign, train:train, crewBack:crewBack, staffUp:staffUp,
+    crewRank:crewRank, crewPast:crewPast, crewFrom:crewFrom, courseName:courseName, courseDone:courseDone
   };
 })();

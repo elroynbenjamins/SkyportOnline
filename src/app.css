@@ -165,7 +165,7 @@ h1,h2,h3{line-height:1.2; letter-spacing:-.015em; text-wrap:balance}
 .page .scroll{padding:26px 28px 34px}
 .page h2{font-size:19px; font-weight:800} .page h3{font-size:14px; font-weight:600; color:var(--ink-2); letter-spacing:0}
 .dim{font-size:14px; color:var(--ink-2); max-width:75ch} .empty{padding:44px 20px; text-align:center; color:var(--ink-2)}
-[data-mode=accounts] :is(.tools,.hud,.trips),[data-mode=contracts] :is(.tools,.hud,.trips),[data-mode=settings] :is(.tools,.hud,.trips){display:none}
+[data-mode=accounts] :is(.tools,.hud,.trips),[data-mode=contracts] :is(.tools,.hud,.trips),[data-mode=crew] :is(.tools,.hud,.trips),[data-mode=settings] :is(.tools,.hud,.trips){display:none}
 .fig{display:block; font-size:24px; font-weight:800; letter-spacing:-.02em; line-height:1.25} .fig.big{font-size:42px; line-height:1.1}
 .figs{display:grid; grid-template-columns:1.5fr 1fr 1fr 1fr; gap:24px; align-items:end} .figs p{font-size:14px; color:var(--ink-2)}
 .block{margin:34px 0 0; display:grid; gap:14px} .block+.dim{margin-top:26px}
@@ -208,6 +208,30 @@ tbody th b{font-weight:800; margin-right:9px} tbody th small{font-size:13px; col
 .t0{--t:#b87a4b} .t1{--t:#9aa7b1} .t2{--t:#e0b03a} .t3{--t:#6fb9c9}
 .trust{display:grid; grid-template-columns:repeat(5,1fr); gap:22px} .trust .bar{margin:8px 0} .trust b{font-weight:700} .trust small{display:block; font-size:13.5px; color:var(--ink-2)}
 .give{justify-self:start; font-size:14px; font-weight:700; color:var(--ink-2)} .give:hover{color:var(--bad)}
+/* crew */
+.vh{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
+.crewtabs{width:max-content} #crewBody .pulse{margin-top:12px; font-weight:600; color:var(--ink-2)}
+.people{display:grid; grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); gap:12px}
+.person{display:grid; gap:12px; padding:16px 18px; border-radius:18px; background:var(--tint); align-content:start}
+.person.away{opacity:.72}
+.person h3{font-size:17px; font-weight:800; color:var(--ink)} .person p{font-size:14px; color:var(--ink-2)}
+.person .who>p{margin-bottom:8px} .person .bar{margin:8px 0 4px} .person small{font-size:13px; color:var(--ink-2)}
+.person .state{font-weight:600; color:var(--ink)} .person .duty{display:grid; gap:10px; align-content:start}
+.stars{display:inline-flex; gap:3px; margin-right:10px; vertical-align:1px} .stars i{width:11px; height:11px; border-radius:3px; background:var(--rail); transform:rotate(45deg)} .stars .on{background:var(--good)}
+.pick select{width:100%; padding:9px 12px; border:1px solid var(--line); border-radius:12px; background:var(--paper); font-weight:600}
+.pick select:disabled{opacity:.55}
+.courses{display:grid; grid-template-columns:repeat(3,1fr); gap:6px}
+.course{display:grid; gap:2px; padding:9px 10px; border-radius:13px; background:var(--paper); text-align:left; line-height:1.3}
+.course b{font-size:13.5px; font-weight:800} .course small{font-size:12px; color:var(--ink-2)}
+.course:enabled:hover{outline:2px solid var(--good)} .course:disabled{opacity:.5}
+.course.done{opacity:.4} .course.done b{text-decoration:line-through}
+.about{margin-top:2px} .about summary{font-size:13.5px; font-weight:700; color:var(--ink-2)} .about summary:hover{color:var(--ink)}
+.about dl{display:grid; grid-template-columns:auto 1fr; gap:4px 14px; margin-top:8px; font-size:13.5px}
+.about dl>div{display:contents} .about dt{color:var(--ink-2)} .about dd{text-align:right}
+#crewBody .gap{color:var(--bad)}
+.hiring .person{background:var(--paper); border:1px solid var(--line)}
+.hiring .who small{display:block; margin-top:8px; line-height:1.4}
+.plane .aboard{font-size:13.5px; color:var(--ink-2)} .plane .aboard span{opacity:.7}
 .sets{columns:2; column-gap:52px}
 #setBody section{break-inside:avoid; margin-bottom:30px} #setBody h2{margin-bottom:4px}
 .set{display:flex; align-items:center; justify-content:space-between; gap:8px 20px; padding:13px 0; border-bottom:1px solid var(--line)}
@@ -421,6 +445,7 @@ tbody th b{font-weight:800; margin-right:9px} tbody th small{font-size:13px; col
   .rank :is(th,td):nth-child(4){display:none} .rank tbody small{display:block; padding-left:34px} .page .rank :is(th,td){padding-left:10px} .page .rank th:first-child{padding-left:0; white-space:normal} .rank tbody th{position:relative; padding-left:34px!important} .rank tbody th i{position:absolute; left:0} .rank tbody th small{padding-left:0!important}
   .adds :is(th,td){padding-left:12px; white-space:normal} .page .adds th:first-child{min-width:104px} .adds td:nth-child(2){font-size:13px; color:var(--ink-2)}
   .offers{grid-template-columns:1fr} .trust{grid-template-columns:1fr 1fr; gap:16px 22px} .deal{padding:16px}
+  .people{grid-template-columns:1fr} .person{padding:14px 16px} .courses{grid-template-columns:1fr 1fr}
   .sets{columns:1} .set.tall .seg{width:100%} .set.tall .seg button{padding-inline:6px}
   .trips,[data-mode=map] .trips{left:0; right:0; bottom:68px; justify-content:flex-start; padding-left:10px; margin-left:0; padding-right:10px}
   [data-mode=jobs] .trips,[data-mode=fleet] .trips{bottom:auto; top:64px; right:52px; margin:0; padding:0 10px 30px}

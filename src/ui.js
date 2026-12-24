@@ -19,7 +19,7 @@ var UI = (function () {
   if (RADII.indexOf(prefs.radius) < 0) prefs.radius = 300;
   function savePrefs() { Prefs.set('radius', prefs.radius); }
   var kind = '', find = '', homeOnly = false, profitOnly = false;                  // filters of the large job list
-  var VIEWS = ['map', 'jobs', 'contracts', 'airport', 'fleet', 'accounts', 'settings'];
+  var VIEWS = ['map', 'jobs', 'contracts', 'airport', 'fleet', 'crew', 'accounts', 'settings'];
 
   /* ---- formatting ---- */
   function el(id) { return document.getElementById(id); }
@@ -643,8 +643,13 @@ var UI = (function () {
     if (shop === 'used') { if (!el('fleetList').querySelector('[data-armed]')) html(box, Care.market(S, photo, carries)); return; }
     if (!shop) {
       if (!box.querySelector('.care [data-armed]')) html(box, S.fleet.map(function (a) {
-        var ty = AC_BY_ID[a.type];
+        var ty = AC_BY_ID[a.type], on = Sim.crewOn(S, a.id);
+        var who = ['pilot', 'cabin'].map(function (r) { return on[r] && on[r].name; }).filter(Boolean);
+        var missing = ['pilot', 'cabin'].filter(function (r) { return !on[r]; })
+                        .map(function (r) { return 'no ' + CREW_BY_ROLE[r].name.toLowerCase(); });
         return '<article class="plane">' + photo(a.type, a.cond) + '<div><h3>' + a.id + '</h3><p>' + ty.name + ' · ' + carries(ty) + ' · ' + Prefs.dist(ty.range) + ' range</p>' +
+               '<p class="aboard">' + (who.length ? esc(who.join(' and ')) : '') +
+                 (missing.length ? (who.length ? ' · ' : '') + '<span>' + missing.join(', ') + '</span>' : '') + '</p>' +
                '<p class="state" data-ac="' + a.id + '"></p><p class="then" hidden></p><div class="acts"><button class="btn" data-find="' + a.id + '"></button><button class="quiet" data-follow="' + a.id + '">Follow</button>' +
                (care ? '<button class="quiet" data-spread="' + a.id + '" aria-expanded="' + (spread === a.id) + '">Look after</button>' : '') + '</div></div>' + (spread === a.id ? Care.panel(S, a) : Care.low(a) ? Care.meter(a) : '') + '</article>';
       }).join(''));
@@ -897,7 +902,8 @@ var UI = (function () {
     VIEWS.forEach(function (v) { el('tab-' + v).setAttribute('aria-current', v === m ? 'page' : 'false'); });
     el('view-airport').hidden = m !== 'airport'; el('view-world').hidden = m === 'airport';
     el('panel-jobs').hidden = m !== 'jobs'; el('panel-fleet').hidden = m !== 'fleet';
-    el('panel-accounts').hidden = m !== 'accounts'; el('panel-contracts').hidden = m !== 'contracts'; el('panel-settings').hidden = m !== 'settings';
+    el('panel-accounts').hidden = m !== 'accounts'; el('panel-contracts').hidden = m !== 'contracts';
+    el('panel-crew').hidden = m !== 'crew'; el('panel-settings').hidden = m !== 'settings';
     if (m === 'settings' && was !== m) Settings.render();
     if (m !== 'jobs') lit = null;
     if (m === 'jobs' && was !== 'jobs' && phone() && (kind || find || homeOnly || profitOnly)) drawWide();
@@ -917,6 +923,7 @@ var UI = (function () {
     if (mode === 'fleet') renderFleet();
     if (mode === 'accounts') Accounts.refresh(S, true);
     if (mode === 'contracts') Contracts.render(S);
+    if (mode === 'crew') Crew.render(S);
     if (Store.mode === 'local') Sim.save(S);
     if (guide) guide.update('sync');
   }
@@ -926,14 +933,15 @@ var UI = (function () {
     if (!events.length || gapMs < 25000) return;
     var cared = events.filter(function (e) { return e.kind === 'service'; });
     var earned = events.reduce(function (s, e) { return s + (e.amount || 0); }, 0);
-    /* online one line stands for several flights */
     var count = function (list) { return list.reduce(function (s, e) { return s + (e.n || 1); }, 0); };
     var paid = -cared.reduce(function (s, e) { return s + e.amount; }, 0); cared = count(cared);
     events = events.filter(function (e) { return e.kind === 'landed'; });
     var auto = count(events.filter(function (e) { return e.by === 'scheduler'; })), flown = count(events);
+    var risen = events.filter(function (e) { return e.kind === 'crew'; });
     el('cuBody').innerHTML = '<p class="big' + (earned < 0 ? '' : ' good') + '">' + money(earned) + '</p><p>' + flown + (flown === 1 ? ' flight' : ' flights') +
       (auto && auto === flown ? ' planned by your schedulers' : '') + ' landed while you were away' + (auto && auto < flown ? ', ' + auto + ' of them planned by your schedulers' : '') + '.</p>' +
-      (cared ? '<p>' + (auto ? 'They also' : 'Your schedulers') + ' had ' + (cared === 1 ? 'one aircraft' : cared + ' aircraft') + ' serviced, for ' + money(paid) + '.</p>' : '');
+      (cared ? '<p>' + (auto ? 'They also' : 'Your schedulers') + ' had ' + (cared === 1 ? 'one aircraft' : cared + ' aircraft') + ' serviced, for ' + money(paid) + '.</p>' : '') +
+      (risen.length ? '<p>' + risen.map(function (e) { return esc(e.text); }).join('. ') + '.</p>' : '');
     el('catchup').hidden = false; el('cuClose').focus();
   }
 
@@ -981,6 +989,7 @@ var UI = (function () {
     });
     Stamps.init(tools, get);
     Contracts.wire(el('conBody'), tools, get, renderAll);
+    Crew.wire(el('crewBody'), tools, get, renderAll);
     Settings.wire(el('panel-settings'), tools, get, {
       changed: function (k) {
         if (k === 'units') drawRadius();
@@ -1107,6 +1116,7 @@ var UI = (function () {
         if (mode === 'airport') renderAirport();
         if (mode === 'accounts') Accounts.refresh(S);
         if (mode === 'contracts') Contracts.render(S);
+        if (mode === 'crew') Crew.render(S);
         if (guide) guide.update('sync');
       }
       requestAnimationFrame(loop);

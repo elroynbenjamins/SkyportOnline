@@ -96,6 +96,7 @@ src/start.js  first run: name an airline, pick its city on the map
 src/prefs.js  this player's settings, units, sounds, play time
 src/accounts.js statistics, logbook and the ranking
 src/contracts.js the contracts screen
+src/crew.js     the people: roster, recruitment and courses
 src/settings.js the settings screen, with backup and restore
 src/guide.js  the first-flight walkthrough: ten ordered steps, kept per airline
 src/levels.js the card for a new level: what it opened
@@ -119,6 +120,7 @@ supabase/migrations/
   0011_contracts.sql   contracts with a deadline, and reputation per client
   0012_computer_airlines.sql  computer airlines that take jobs while players are few
   0013_identity.sql      the colour of an airline and the places it has been
+  0013_personnel.sql   pilots, cabin crew and mechanics, and what they learn
   0014_condition.sql     wear, service, flying home empty, second-hand and selling
   0015_signed_in_only.sql  visitors who are not signed in can look, not act
   0016_schedulers.sql      the Office's schedulers fly for online airlines too

@@ -121,6 +121,29 @@ var Accounts = (function () {
       }).join('') + '</tbody></table></div>';
   }
 
+  /* What your buildings and your land are worth to you, in one list, with
+     the caps named where they bind. Sim.bonuses() decides what is in it. */
+  function pct(n) { return (Math.round(n * 1000) / 10).toString() + '%'; }
+  function worth(row) {
+    if (row.kind === 'cash') return '+' + ui.money(row.value);
+    if (row.kind === 'time') return Math.round(row.value / 60000) + ' min';
+    if (row.kind === 'cut') return '−' + pct(row.value);
+    if (row.kind === 'fee') return pct(row.value) + ' of the pay';
+    return '+' + pct(row.value);
+  }
+  function adds(S) {
+    var groups = Sim.bonuses(S);
+    if (!groups.length) return '<p class="empty">Nothing yet. Upgrade a building or build on a lot, and what it adds shows up here.</p>';
+    return '<div class="wide"><table class="adds"><thead><tr><th>What you own</th><th>What it changes</th><th>What it is worth</th></tr></thead><tbody>' +
+      groups.map(function (g) {
+        return '<tr class="head"><th colspan="3">' + ui.esc(g.title) + '</th></tr>' + g.rows.map(function (r) {
+          return '<tr><th>' + ui.esc(r.name) + '</th><td>' + ui.esc(r.scope) + '</td><td>' + worth(r) + '</td></tr>';
+        }).join('') + (g.cap ? '<tr class="sum"><th>Together</th><td>' + (g.capped ? 'Held at the +' + pct(g.cap) + ' cap, from +' + pct(g.raw) : 'Under the +' + pct(g.cap) + ' cap') +
+          '</td><td>+' + pct(g.paid) + '</td></tr>' : '');
+      }).join('') + '</tbody></table></div>' +
+      '<p class="dim">Each one applies to its own part of a flight, never to another bonus. Where two buildings do the same job they share one capped total.</p>';
+  }
+
   function played() {
     return '<div class="hours">' + [['Today', 1], ['7 days', 7], ['30 days', 30], ['All time', 1e4]].map(function (x) {
       var h = Prefs.hours(x[1]), sum = h[0] + h[1];
@@ -140,6 +163,7 @@ var Accounts = (function () {
         t.steps.map(function (s, i) { return s.n ? '<tr><th>' + stepName(r, t.e[i], t.e[i + 1]) + '</th><td>' + s.n + '</td><td>' + ui.money(s.up) + '</td><td>' + ui.money(s.down) + '</td><td>' + ui.money(s.up - s.down) + '</td></tr>' : ''; }).join('') + '</tbody></table></div></details>'
         : '<p class="empty">No flights landed in this period. ' + (range === 'month' ? 'Send an aircraft out and it shows up here when it lands.' : 'Pick a longer one, or send an aircraft out.') + '</p>') + '</section>' +
       '<section class="block"><h2>Cash book</h2><div class="cols">' + book('Money in', IN, t.cat) + book('Money out', OUT, t.cat) + '</div></section>' +
+      '<section class="block"><h2>What your airport adds</h2>' + adds(S) + '</section>' +
       '<section class="block"><h2>Your aircraft</h2>' + fleet(t, S) + '</section>' +
       '<section class="block"><h2>Your time in the game</h2>' + played() + '</section>' +
       '<p class="dim">Flights count when they land. Recorded since ' + date(data.since) + ', ' + time(data.since) + '.</p>';

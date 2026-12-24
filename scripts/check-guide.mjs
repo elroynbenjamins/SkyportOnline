@@ -76,4 +76,19 @@ put('rail', 3); assert.equal(Sim.surfaceFx(ground), Sim.SURFACE_CAP);          /
 ground.lots = [{ b: 'rail', lv: 3, at: Date.now() }];
 assert.equal(Math.round(Sim.surfaceFx(ground)*1000), 110);
 assert.ok(Sim.SURFACE_CAP + 0.20 <= 0.35, 'surface access plus shops stays inside the permanent passenger ceiling');
-console.log('PASS: ordered guide, real dispatch and settlement, pause/reload, replay, airline isolation and the capped surface-access bonus.');
+
+/* The breakdown the accounts show: every bonus named once, with the capped
+   group reporting both what it would pay and what it does. */
+ground.lots = [{ b:'bus', lv:3, at:Date.now() }, { b:'rail', lv:3, at:Date.now() }, { b:'shops', lv:3, at:Date.now() }];
+ground.buildings = { office:3, gates:1, hangar:4, fuel:4, cargo:4 };
+const groups = Sim.bonuses(ground), byTitle = Object.fromEntries(groups.map(g => [g.title, g]));
+const surface = byTitle['Getting here from the ground'];
+assert.equal(surface.rows.length, 2);
+assert.equal(surface.capped, true);
+assert.equal(Math.round(surface.raw*1000), 160); assert.equal(surface.paid, Sim.SURFACE_CAP);
+assert.equal(byTitle['What else a passenger flight pays'].rows.length, 1);         // shops only; mail not built
+assert.ok(!groups.some(g => g.rows.some(r => !r.value)), 'nothing worth nothing is listed');
+assert.ok(groups.every(g => g.rows.length), 'no empty groups');
+assert.equal(Sim.bonuses(Sim.freshSave('Bare','AMS')).length, 1);                  // a new airline: only its turnaround
+
+console.log('PASS: ordered guide, real dispatch and settlement, pause/reload, replay, airline isolation, the capped surface-access bonus and the effective-bonus breakdown.');

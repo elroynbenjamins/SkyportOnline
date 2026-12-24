@@ -613,7 +613,6 @@ var Sim = (function () {
     a.cond = Math.max(0, round2(a.cond - h * 0.9 * (1 + Math.min(1000, a.hours) / 1000)));
     a.hours = round2(a.hours + h); delete a.careAt;
   }
-  /* What a service costs and takes at an airport, your own or a strange one. */
   function careQuote(s, a, code) {
     var gone = 100 - a.cond, home = code === s.home, mult = home ? effect(s, 'carePrice') : 2.4 - 0.08 * AIRPORT_BY_CODE[code].w;
     return { cost: Math.round(CARE[a.type] * gone * mult), dur: (45 + 2.5 * gone) * (home ? effect(s, 'careTime') : 1.5) * 60000 };
@@ -625,7 +624,6 @@ var Sim = (function () {
     s.cash -= q.cost; a.cond = 100; a.careAt = at; a.freeAt = Math.max(a.freeAt, at + q.dur);
     return { at: toReal(at), kind: 'service', n: 1, amount: -q.cost, by: by, what: a.id + ' in ' + AIRPORT_BY_CODE[a.at].city };
   }
-  /* Why it cannot be serviced, sent home or sold right now, or null. */
   function busy(s, a) {
     return !a ? 'No such aircraft.' : onFlight(s, a.id) ? a.id + ' is in the air.' : nextUp(s, a.id) ? 'Cancel the next flight of ' + a.id + ' first.' : inCare(a) ? a.id + ' is being serviced.' : null;
   }
@@ -633,12 +631,10 @@ var Sim = (function () {
     var a = findAc(s, acId), no = busy(s, a);
     if (no) return no;
     if (a.cond > 95) return acId + ' does not need a service yet.';
-    /* one that may not fly can always be put right, even if you pay later */
     if (s.cash < careQuote(s, a, a.at).cost && !grounded(a)) return 'Not enough cash.';
     record(s, doCare(s, a, now(), 'you')); save(s);
     return null;
   }
-  /* An empty flight home: you pay the fuel and nobody pays you. */
   function homeQuote(s, a) {
     var ty = AC_BY_ID[a.type], d = Math.round(gcDistance(AIRPORT_BY_CODE[a.at], AIRPORT_BY_CODE[s.home]));
     return { dist: d, cost: flightCost(s, ty, d, a), dur: d / ty.speed * 3600000 * (1 - lotFx(s, 'weather')) + 22 * 60000, reach: d <= ty.range };
@@ -656,10 +652,8 @@ var Sim = (function () {
     return null;
   }
 
-  /* ---- second-hand ----
-     What an aircraft is worth, and three of them for sale at every airport,
-     new ones every real hour. Mirrored in aerovia.used(). */
-  var USED_WINDOW = 60 * 3600000, USED_SLOTS = [[0, 2], [2, 2], [4, 3]];          // small, middle, large: first type of the slot, and out of how many
+  /* ---- second-hand ---- */
+  var USED_WINDOW = 60 * 3600000, USED_SLOTS = [[0, 2], [2, 2], [4, 3]];
   function valueOf(type, hours, cond) {
     return Math.floor(AC_BY_ID[type].price * (0.35 + 0.65 * Math.max(0, 1 - hours / 2500)) * (0.6 + 0.4 * cond / 100) + 0.5);
   }
@@ -704,8 +698,38 @@ var Sim = (function () {
     return null;
   }
 
-  /* Cost of operating one flight, after your buildings. A worn aircraft
-     burns more; without one this is what a good one costs. */
+  /* ---- what everything you own actually adds ---- */
+  function bonuses(s) {
+    var L = s.buildings, out = [];
+    var row = function (name, scope, kind, value) { return value ? [{ name: name, scope: scope, kind: kind, value: value }] : []; };
+    var group = function (title, rows, cap) {
+      if (!rows.length) return;
+      var g = { title: title, rows: rows };
+      if (cap) { g.raw = cap.raw; g.cap = cap.cap; g.paid = cap.paid; g.capped = cap.raw > cap.cap + 1e-9; }
+      out.push(g);
+    };
+    var raw = SURFACE_LOTS.reduce(function (n, k) { return n + lotFx(s, k); }, 0);
+    group('Getting here from the ground',
+      SURFACE_LOTS.reduce(function (r, k) { return r.concat(row(LOT_BY_ID[k].name, 'Every passenger flight', 'up', lotFx(s, k))); }, []),
+      raw ? { raw: raw, cap: SURFACE_CAP, paid: surfaceFx(s) } : null);
+    group('What else a passenger flight pays',
+      row(LOT_BY_ID.shops.name, 'Passengers from or to home', 'up', lotFx(s, 'shops'))
+        .concat(row(LOT_BY_ID.mail.name, 'Every passenger flight', 'cash', lotFx(s, 'mail'))));
+    group('What a freight flight pays',
+      row(BLD_BY_ID.cargo.name, 'Every freight flight', 'up', effect(s, 'cargoBoost'))
+        .concat(row(LOT_BY_ID.cold.name, 'Freight from or to home', 'up', lotFx(s, 'cold'))));
+    group('What a flight costs you',
+      row(BLD_BY_ID.fuel.name, 'The fuel burnt on every flight', 'cut', effect(s, 'fuelCut'))
+        .concat(row(LOT_BY_ID.solar.name, 'The fixed fee on every flight', 'cut', lotFx(s, 'solar')))
+        .concat(row(BLD_BY_ID.office.name, 'Taken from flights a scheduler plans', 'fee', effect(s, 'commission'))));
+    group('How long it takes',
+      row(LOT_BY_ID.weather.name, 'Time in the air', 'cut', lotFx(s, 'weather'))
+        .concat([{ name: BLD_BY_ID.hangar.name, scope: 'Turnaround between flights', kind: 'time', value: effect(s, 'turnaround') }]));
+    group('Experience', row(LOT_BY_ID.school.name, 'Every flight you land', 'up', lotFx(s, 'school')));
+    group('While you are away', row(LOT_BY_ID.hotel.name, 'Every real hour, eight at a time', 'cash', lotFx(s, 'hotel')));
+    return out;
+  }
+
   function flightCost(s, acType, dist, a) {
     var b = a && band(a), fuel = dist * acType.burnPerKm * (1 - effect(s, 'fuelCut')) * (1 + (b ? b.fuel : 0));
     return Math.round(fuel + acType.fee * (1 - lotFx(s, 'solar')));
@@ -1082,7 +1106,7 @@ var Sim = (function () {
     band:band, grounded:grounded, inCare:inCare, busy:busy, careQuote:careQuote, service:service, homeQuote:homeQuote, flyHome:flyHome,
     valueOf:valueOf, salePrice:salePrice, sell:sell, USED_WINDOW:USED_WINDOW, buildUsed:buildUsed, usedBoard:usedBoard, usedWin:usedWin, buyUsed:buyUsed,
     LOTS:LOTS, lotAct:lotAct, lotOf:lotOf, lotFx:lotFx, surfaceFx:surfaceFx, SURFACE_CAP:SURFACE_CAP, SURFACE_LOTS:SURFACE_LOTS,
-    landOwned:landOwned, rent:rent, refund:refund, xpFor:xpFor,
+    landOwned:landOwned, rent:rent, refund:refund, xpFor:xpFor, bonuses:bonuses,
     CONTRACT_WINDOW:CONTRACT_WINDOW, CONTRACT_SLOTS:CONTRACT_SLOTS, buildContract:buildContract, contractBoard:contractBoard, contractWin:contractWin, repOf:repOf, contractOut:contractOut,
     contractQuote:contractQuote, signContract:signContract, flyContract:flyContract, dropContract:dropContract, refusal:refusal,
     schedPick:schedPick, flightCost:flightCost, flightPay:flightPay, grossFor:grossFor, nearby:nearby

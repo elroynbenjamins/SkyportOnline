@@ -14,7 +14,7 @@ if (!PSQL) { console.error('usage: check-parity.mjs "<psql command>"'); process.
 const sandbox = {};
 new Function('g', readFileSync(join(here, '..', 'src', 'data.js'), 'utf8') +
   '\n g.AIRPORTS=AIRPORTS; g.AIRPORT_BY_CODE=AIRPORT_BY_CODE; g.AIRCRAFT=AIRCRAFT; g.START_CASH=START_CASH;' +
-  'g.AC_BY_ID=AC_BY_ID; g.BUILDINGS=BUILDINGS; g.BLD_BY_ID=BLD_BY_ID; g.LAND_PRICES=LAND_PRICES; g.LOT_BUILDINGS=LOT_BUILDINGS; g.LOT_BY_ID=LOT_BY_ID; g.HOTEL_HOURS=HOTEL_HOURS; g.CONTRACT_TIERS=CONTRACT_TIERS; g.CLIENTS=CLIENTS; g.NPCS=NPCS; g.NPC_MIN=NPC_MIN; g.CARE=CARE; g.BANDS=BANDS; g.USED_GATE=USED_GATE; g.CONTRACT_GATE=CONTRACT_GATE; g.CONTRACT_MAX=CONTRACT_MAX;' +
+  'g.AC_BY_ID=AC_BY_ID; g.BUILDINGS=BUILDINGS; g.BLD_BY_ID=BLD_BY_ID; g.LAND_PRICES=LAND_PRICES; g.LOT_BUILDINGS=LOT_BUILDINGS; g.LOT_BY_ID=LOT_BY_ID; g.SURFACE_CAP=SURFACE_CAP; g.SURFACE_LOTS=SURFACE_LOTS; g.HOTEL_HOURS=HOTEL_HOURS; g.CONTRACT_TIERS=CONTRACT_TIERS; g.CLIENTS=CLIENTS; g.NPCS=NPCS; g.NPC_MIN=NPC_MIN; g.CARE=CARE; g.BANDS=BANDS; g.USED_GATE=USED_GATE; g.CONTRACT_GATE=CONTRACT_GATE; g.CONTRACT_MAX=CONTRACT_MAX;' +
   'g.CARRIER_A=CARRIER_A; g.CARRIER_B=CARRIER_B; g.CARRIER_C=CARRIER_C;')(sandbox);
 Object.assign(globalThis, sandbox);
 globalThis.localStorage = { getItem: () => null, setItem(){}, removeItem(){} };
@@ -61,6 +61,7 @@ check('land', LAND_PRICES.map((l) => `${l.cost * 100}@${l.gate}`).join(' '),
   sql(`select string_agg(aerovia.land_cost(i) || '@' || aerovia.land_gate(i), ' ' order by i) from generate_series(1, 7) i`));
 for (const b of LOT_BUILDINGS) check(`lot building ${b.id}`, b.levels.map((l, i) => `${l.cost * 100}@${l.gate}=${b.fx[i]}`).join(' '),
   sql(`select string_agg(aerovia.lot_cost('${b.id}', i) || '@' || aerovia.lot_gate('${b.id}', i) || '=' || aerovia.lot_effect('${b.id}', i)::float8, ' ' order by i) from generate_series(1, 4) i`));
+check('surface cap', SURFACE_CAP, sql('select aerovia.surface_cap()::float8'));
 for (let l = 1; l <= 6; l++) {
   const s = { buildings: { office: l, gates: l, hangar: 1, fuel: 1, cargo: 1 } };
   check(`office and gates level ${l}`, [Sim.effect(s, 'schedulers'), Sim.effect(s, 'commission'), Sim.effect(s, 'stands')].join(' '),

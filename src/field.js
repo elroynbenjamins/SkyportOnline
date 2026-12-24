@@ -300,6 +300,17 @@ var Field = (function () {
     m.box(-2.8, -0.75, 0, -1.6, 0.75, 0.5, C.dark); m.box(1.7, -0.75, 0, 2.6, 0.75, 0.5, C.dark);
     m.m = keep;
   }
+  /* A city bus or regional coach: ten long, nose along +x. */
+  function bus(m, x, y, rot, col) {
+    var keep = m.m; m.sub(x, y, rot);
+    m.box(-5, -1.15, 0.45, 5, 1.15, 3.2, col, C.wall);
+    m.box(-4.6, -1.19, 1.85, 4.3, 1.19, 2.75, C.dark, null, 0.9);          // side windows
+    m.box(4.96, -1.05, 1.85, 5.04, 1.05, 2.85, C.dark, null, 0.9);         // windscreen
+    m.box(-5.04, -1.05, 1.9, -4.96, 1.05, 2.75, C.dark, null, 0.9);
+    m.box(-5, -1.19, 1.1, 5, 1.19, 1.5, C.paint);                          // a stripe down the flank
+    m.box(-3.9, -1.25, 0, -2.3, 1.25, 0.55, C.dark); m.box(2.3, -1.25, 0, 3.9, 1.25, 0.55, C.dark);
+    m.m = keep;
+  }
   /* A block with rows of windows all round. Returns the height of its roof. */
   function block(m, x0, y0, x1, y1, z, floors, fh, seed, wall, full) {
     var top = z + floors * fh + 0.6, R = Sim.rnd2, i, j, w = full ? 0.9 : 0.72, hz = full ? 0.82 : 0.6;
@@ -478,6 +489,39 @@ var Field = (function () {
       letters(m, 'COLD STORE', l > 2 ? 6 : 0, 0, 6, 1.9, l > 2 ? 11 : w * 1.7, blue, 1);
       return l > 2 ? 14 : 8;
     },
+    bus: function (m, l) {
+      var bays = [3, 4, 6][l - 1], w = [6, 8, 10][l - 1], i, h, px, step = 22 / bays;
+      m.flat(-13, -13, 13, 13, 0.06, C.tar);
+      m.flat(-12, -12.4, 12, 2.4, 0.07, C.tar2);                           // the stands themselves
+      h = block(m, -w, 4, w, 11, 0, l > 1 ? 2 : 1, 2.9, 23);
+      m.box(-w - 0.2, 3.7, 0, w + 0.2, 4.1, 0.45, C.yellow);               // kerb at the doors
+      m.box(-w + 1.2, 3.75, 0.45, w - 1.2, 3.95, 2.9, C.glass, null, 1);
+      letters(m, 'BUSES', 0, 3.6, h, 1.9, w * 1.5, C.paint, 1.2);
+      for (i = 0; i < bays; i++) {                                         // numbered bays, buses in some of them
+        px = -11 + (i + 0.5) * step;
+        m.box(px - 1.4, -11.4, 0.075, px - 1.3, 3.2, 0.085, C.paint);
+        m.box(px + 1.3, -11.4, 0.075, px + 1.4, 3.2, 0.085, C.paint);
+        if (i < l + 1) bus(m, px, -4.2 + (i % 2) * 1.6, -Math.PI / 2, [C.brand, C.blue, C.red, C.orange, 0x9aa3a5, C.yellow][i % 6]);
+      }
+      if (l > 1) for (i = 0; i < bays; i++) {                              // a canopy over each bay, gaps between
+        px = -11 + (i + 0.5) * step;
+        m.box(px - step / 2 + 0.5, -9.8, 5.4, px + step / 2 - 0.5, 3.2, 5.8, C.wall, C.roof);
+        m.box(px - step / 2 + 0.5, -9.9, 5.8, px + step / 2 - 0.5, -9.6, 6.2, C.brand);
+        m.box(px - 0.2, -9.4, 0, px + 0.2, -9, 5.4, C.steel);
+      }
+      if (l > 2) {                                                         // shelters out front, and a timetable clock
+        for (i = 0; i < 3; i++) {
+          px = -8 + i * 8;
+          m.box(px - 2.6, -12.2, 0, px + 2.6, -11.4, 2.9, C.glass, null, 0.9);
+          m.box(px - 2.8, -12.4, 2.9, px + 2.8, -9.6, 3.2, C.brand, C.roof);
+          m.box(px - 1.6, -11.3, 0.45, px + 1.6, -11.1, 1, C.wood);
+        }
+        m.cyl(11, -9.4, 0, 7, 0.22, 8, C.steel);
+        m.cyl(11, -9.4, 7, 8.4, 1.1, 10, C.wall, C.roof); m.box(11.2, -9.5, 7.4, 11.3, -9.3, 8, C.dark);
+      }
+      tree(m, -12, -8, 0.6, 3); tree(m, 12, 1, 0.6, 9);
+      return l > 2 ? 9.2 : l > 1 ? 6.1 : Math.max(h, 4.5);
+    },
     rail: function (m, l) {
       var w = [6, 9, 12][l - 1], i, j, two = l > 2, far = two ? 26 : 22, brick = 0xc98d6b, slate = 0x54676b;
       m.flat(-13, -13, 13, 13, 0.06, 0xbfb49a);
@@ -569,6 +613,12 @@ var Field = (function () {
       m.box(-3.4, -0.9, 0, -1.8, 0.9, 0.5, C.dark); m.box(1.2, -0.9, 0, 2.8, 0.9, 0.5, C.dark);
     });
   }
+  function busMesh(col) {
+    return prop('bus' + col, function (m) {
+      bus(m, 0, 0, 0, col);
+      m.box(5, -0.9, 0.9, 5.06, 0.9, 1.2, 0xfff1c9, null, 2); m.box(-5.06, -0.9, 0.9, -5, 0.9, 1.2, 0xff4433, null, 2);
+    });
+  }
   function moves(list, crew) {
     var p = site.plan, X = p.X, sec = Date.now() / 1000, out = [], R = Sim.rnd2, i, paint = [0xe8e6de, C.red, C.blue, 0x39464a, C.orange, 0x9aa3a5];
     var add = function (mesh, x, y, z, yaw, size) {
@@ -588,6 +638,11 @@ var Field = (function () {
       if (!l || !l.b || growth() < 1) return;
       var sx = (n - 2.5) * p.pitch;
       if (l.b === 'weather' && l.lv > 2) add(dishMesh(), sx + 5, LOT_Y - 5, 7, sec * 0.5, 1);
+      if (l.b === 'bus') for (var q = 0; q < l.lv + 1; q++) {              // services running the airport road
+        var bw = q % 2 ? 1 : -1, bv = 7 + (q % 2) * 1.5;
+        var bx = (((q * 2 * X / (l.lv + 1) + R(q, 911) * 7 + sec * bv) % (2 * X)) - X) * bw;
+        add(busMesh([C.brand, C.blue, C.red, C.orange][q % 4]), bx, bw > 0 ? 72.2 : 76.8, 0.06, bw > 0 ? 0 : Math.PI, edge(bx));
+      }
       if (l.b === 'rail') for (var k = 0; k < (l.lv > 2 ? 2 : 1); k++) {
         /* in, a stop at the platform, and out again */
         var u = (sec + k * 23) % 46, dir = k ? -1 : 1, run = 2 * X + 60, cars = 2 + l.lv;

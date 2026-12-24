@@ -18,6 +18,7 @@ new Function('g', readFileSync(join(here, '..', 'src', 'data.js'), 'utf8') +
   'g.CARRIER_A=CARRIER_A; g.CARRIER_B=CARRIER_B; g.CARRIER_C=CARRIER_C;')(sandbox);
 Object.assign(globalThis, sandbox);
 globalThis.localStorage = { getItem: () => null, setItem(){}, removeItem(){} };
+new Function(readFileSync(join(here, '..', 'src', 'events.js'), 'utf8') + '\nglobalThis.Events = Events;')();
 new Function(readFileSync(join(here, '..', 'src', 'sim.js'), 'utf8') + '\nglobalThis.Sim = Sim;')();
 
 const sql = (q) => execSync(`${PSQL} -tAc ${JSON.stringify(q)}`, { encoding: 'utf8' }).trim();
@@ -107,6 +108,54 @@ const uw = Sim.usedWin(), pgu = sql(`select string_agg(concat_ws(' ', u.used_id,
 check('second-hand aircraft', AIRPORTS.length * 3, pgu.length);
 pgu.forEach((p, i) => { const u = Sim.buildUsed(uw, i), j = [u.id, u.type, u.hours, u.cond, u.price].join(' '); if (j !== p) check('second-hand', j, p); });
 for (const [t, h, c] of [['do228', 0, 100], ['a20n', 1234.56, 47.31], ['b75f', 2600, 8.2]]) check(`value of ${t}`, Sim.valueOf(t, h, c), sql(`select aerovia.value_of('${t}', ${h}, ${c})`));
+// 8b. the event calendar
+check('event calendar version', Events.VERSION, sql('select aerovia.event_calendar_version()'));
+check('event caps', [Events.CAPS.demandMin, Events.CAPS.demandMax, Events.CAPS.priceMax].join(' '),
+  sql("select concat_ws(' ', aerovia.event_demand_min()::float8, aerovia.event_demand_max()::float8, aerovia.event_price_max()::float8)"));
+check('events seeded', Events.all.length, sql('select count(*) from aerovia.events'));
+for (const e of Events.all) {
+  const keys = e.scope.kind === 'world' ? '' : (e.scope.codes || e.scope.cc).join(',');
+  check(`event ${e.id}`,
+    [e.v, e.scope.kind, keys, e.product, Events.startMs(e), Events.endMs(e), e.demand, e.price, e.live].join(' '),
+    sql(`select concat_ws(' ', v, scope, array_to_string(scope_keys, ','), product,
+           (extract(epoch from starts_at) * 1000)::bigint, (extract(epoch from ends_at) * 1000)::bigint,
+           demand::float8, price::float8, live) from aerovia.events where id = '${e.id}'`));
+}
+for (const e of Events.all) {
+  const code = e.scope.kind === 'airport' ? e.scope.codes[0]
+    : e.scope.kind === 'country' ? AIRPORTS.find((a) => e.scope.cc.includes(a.cc)).code
+    : AIRPORTS[0].code;
+  const mid = new Date(Math.floor((Events.startMs(e) + Events.endMs(e)) / 2)).toISOString();
+  const m = Events.modifiers(code, 'both', Date.parse(mid));
+  check(`event resolve ${e.id} at ${code}`, [m.demand, m.price, m.ids[0] || '-'].join(' '),
+    sql(`select concat_ws(' ', aerovia.event_demand_at('${code}', 'both', '${mid}')::float8,
+           aerovia.event_price_at('${code}', 'both', '${mid}')::float8,
+           coalesce(aerovia.event_at('${code}', 'both', '${mid}'), '-'))`));
+}
+// 8c. pop-up events
+const POPUP_KEYS = ['9f2c4d1e-7a3b-4c55-9e10-2b7d6f8a1c03', 'd41b0a76-55e2-4f0c-8a9d-10c3e6b4f7a2'];
+for (const key of POPUP_KEYS) {
+  check(`airline_seed ${key.slice(0, 8)}`, Events.airlineSeed(key), sql(`select aerovia.airline_seed('${key}')`));
+  check(`popup_seed ${key.slice(0, 8)}`, Sim.popupSeed(key, 1234), sql(`select aerovia.popup_seed('${key}', 1234)`));
+}
+check('popup window length', Events.POPUP.windowMs, sql('select aerovia.popup_window_ms()'));
+check('popup life', Events.POPUP.lifeMs, sql('select aerovia.popup_life_ms()'));
+for (const key of POPUP_KEYS) {
+  for (const code of ['AMS', 'FCO', 'KEF', 'PPT']) {
+    const rows = sql(`select string_agg(concat_ws(' ', p.popup_id, p.kind, p.from_code, p.to_code, p.dist_km,
+        case when p.cargo then 't' else 'f' end, p.want_type, round(p.premium, 6)::float8, p.open_ms, p.expires_ms), ','
+        order by w) from generate_series(1000, 1059) w, lateral aerovia.popup('${key}', w, '${code}', 'AMS') p`);
+    const pgRows = rows ? rows.split(',') : [];
+    const jsRows = [];
+    for (let w = 1000; w < 1060; w++) {
+      const o = Sim.buildPopup(key, w, code, 'AMS', 0);
+      if (o) jsRows.push([o.id, o.kind, o.A.code, o.B.code, o.dist, o.cargo ? 't' : 'f', o.want.id,
+        Number(o.premium.toFixed(6)), o.openAt, o.expiresAt].join(' '));
+    }
+    check(`popups at ${code} for ${key.slice(0, 8)}`, jsRows.length, pgRows.length);
+    jsRows.forEach((r, i) => { if (r !== pgRows[i]) check('popup', r, pgRows[i]); });
+  }
+}
 // turnaround is a GAME-minute ladder; the server must return it as REAL time
 for (const [lvl, gameMin] of [[1, 45], [2, 35], [3, 28], [4, 22], [5, 18]]) {
   check(`turnaround(${lvl}) real seconds`,

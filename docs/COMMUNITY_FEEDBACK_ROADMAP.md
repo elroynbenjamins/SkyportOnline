@@ -26,7 +26,7 @@ This is a repository/documentation review, not a deployment or end-to-end playte
 ## Long-term airline design and balance
 
 Owner direction, 17 December 2026: long-term progression, slower game pace and meaningful airline growth. See the detailed companion specifications:
-- [Long-term airline design](LONG_TERM_AIRLINE_DESIGN.md): recurring scheduled routes alongside exchange/contracts, aircraft cabins and service reputation, secondary bases, airport characteristics and facilities, airframe history and museum, events, arrival/departure boards, achievements/lifetime recap, onboarding, operations inbox, analytics and installable web app.
+- [Long-term airline design](LONG_TERM_AIRLINE_DESIGN.md): recurring scheduled routes alongside exchange/contracts, aircraft cabins and service reputation, secondary bases, airport characteristics and facilities, airframe history and museum, [events](EVENTS_DESIGN.md), arrival/departure boards, achievements/lifetime recap, onboarding, operations inbox, analytics and installable web app.
 - [Long-term economy, level progression and technical balance](LONG_TERM_BALANCE.md): current formula audit and worked example, clock candidates (8–12× versus current 60×, 10× initial experiment), independent offer refresh, bounded offline operations, target progression from first session to 8–12+ month legacy carrier, XP and asset gates, marginal ROI, demand/capacity, bonus caps, hotel/automation risks, cash recovery, deterministic simulation and telemetry, versioned technical architecture and rollout.
 
 These specifications refine implementation priorities, not external vote totals. No numeric balance recommendation is live or final. Complete P0 baseline simulation/telemetry and scheduler/market authority before deploying revised rates. Never retroactively reduce booked flight payouts, revoke assets, reset established airlines or introduce mandatory salaries/pay-to-win.
@@ -34,6 +34,10 @@ These specifications refine implementation priorities, not external vote totals.
 ## Visual identity and cosmetic progression
 
 Owner direction, 17 December 2026: make visual progression a permanent parallel track, from a recognizable starter airline to a unique international airport. See [visual progression and customization design](COSMETIC_PROGRESSION.md) for brand palettes, emblems, airline tags, liveries and individual aircraft, airport skins and decorations, manager suits and crew uniforms, earned collections, milestone ladder, supporter boundaries, rendering and permission design. Basic identity is available at founding; advanced visual sets unlock throughout career and mastery. Cosmetic style never changes economics, XP, capacity, personnel skill or role authority. Reuse procedural 3D rendering, separate decorative sockets from economic lots, and preserve operational building levels. P1 branding/liveries and starter decorations, P2 personnel outfits and showcases, P2/P3 deeper collections, events and legacy.
+
+## Pop-up, world and alliance events
+
+Owner direction, 23 December 2026: treat events as a track of their own rather than a late add-on to the living world. See [pop-up, world and alliance events](EVENTS_DESIGN.md) for the three event families, the versioned event calendar mirrored in JavaScript and SQL, deterministic airline-scoped pop-up offers claimed exactly once, bounded demand and price modifiers inside the existing bonus budget, participation tiers and event cosmetics, alliance cooperative goals with dominance caps and anti-collusion rules, UI surfaces and the E0–E5 delivery stages. Events are opportunities, never offline punishment, and never the most efficient way to earn.
 
 ## Market launch and mobile distribution
 
@@ -64,7 +68,8 @@ Owner direction: Skyrama is the main inspiration, with Lastavia and other airpor
 | P2 | Cabin, reputation, secondary bases and collections | Distinct airline identity, stage-gated regional/global networks, crew/service and long-term airframe history. |
 | P2 | Airline team and personnel | Shared airline roles with safe membership migration; staged crew progression without salaries. |
 | P2 | Alliances, research, tenders and specializations | Add cooperative play and distinct business strategies on top of stable operations; order depends on player evidence. |
-| P2/P3 | World events, airport services and legacy | Opportunities rather than offline punishment; long-term achievements, museum and annual recap. |
+| P1 parallel | Event calendar foundation and pop-up events | Versioned calendar with JS/SQL parity and settlement provenance; short airline-scoped opportunities with idempotent claims and no offline loss. See [events design](EVENTS_DESIGN.md). |
+| P2/P3 | World events, alliance events, airport services and legacy | Opportunities rather than offline punishment; cooperative goals with capped dominance and participation rewards; long-term achievements, museum and annual recap. |
 | P3 | Supply chains, multimodal feeders, world projects | Optional expansions; avoid bloating core airline gameplay. |
 
 P0/P1/P2/P3 are proposed priorities based on existing gaps, player friction, dependencies and votes; not promises or dates.
@@ -125,7 +130,7 @@ Existing reputation-gated repeated-route contracts, deadlines and landed/on-way 
 **Priority:** P2 · **Status:** New  
 **Source IDs (net votes):** #11 (11), #12 (11), #14 (10), #19 (8), #46 (5), #47 (5), #53 (4), #60 (4), #62 (4), #65 (4), #67 (4), #68 (4), #97 (3), #102 (3), #115 (2), #124 (2), #145 (1), #146 (1), #153 (0), #161 (-1), #162 (-1), #164 (-1), #173 (-3).
 
-Start with searchable alliances, invites, roles, member cap, public hubs and rank; add shared contracts, reserved/airborne/delivered contributions and relevant supplemental offers. Later add alliance facilities, shared feeder access, member-only marketplace, optional treasury and auditable permissions. Scale rewards against contribution and prevent collusion/alt abuse; show net worth consistently and respect presence privacy.
+Start with searchable alliances, invites, roles, member cap, public hubs and rank; add shared contracts, reserved/airborne/delivered contributions and relevant supplemental offers. Later add alliance facilities, shared feeder access, member-only marketplace, optional treasury and auditable permissions. Scale rewards against contribution and prevent collusion/alt abuse; show net worth consistently and respect presence privacy. Weekly cooperative alliance events sit on top of this foundation once contributions are counted exactly once; the dominance cap, participation-threshold rewards, goal scaling by recent activity and anti-alt rules are specified in [events design](EVENTS_DESIGN.md).
 
 ### Airport facilities and land trade-offs
 

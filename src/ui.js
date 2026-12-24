@@ -1133,13 +1133,15 @@ var UI = (function () {
       var f = S.flights.filter(function (x) { return x.id === b.getAttribute('data-f'); })[0]; if (f) { if (f.departAt > Sim.now()) setMode('fleet'); else showFlight(f); }
     };
     el('cuClose').onclick = function () { el('catchup').hidden = true; };
+    el('wnClose').onclick = function () { el('whatsnew').hidden = true; };
+    News.check();
     document.addEventListener('pointerdown', function (e) {                  // menus close when you look away
       all('details.pop[open]', function (d) { if (!d.contains(e.target)) d.open = false; });
     });
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return;
       if (preview) closeBrief(true);
-      all('details.pop[open]', function (d) { d.open = false; }); el('catchup').hidden = true;
+      all('details.pop[open]', function (d) { d.open = false; }); el('catchup').hidden = true; el('whatsnew').hidden = true;
       if (sel) { sel = null; renderSelection(); }
     });
     window.addEventListener('resize', function () { if (mode === 'airport') sizeField(); else { map.resize(); drawWide(); padMap(); if (preview) { var m = preview.match; map.fit([m.q.at,m.o.A,m.o.B],45); } } });

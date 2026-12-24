@@ -164,6 +164,13 @@
 <div class="modal" id="catchup" role="dialog" aria-modal="true" aria-labelledby="cuTitle" hidden>
   <div class="card"><h2 id="cuTitle">Welcome back</h2><div id="cuBody"></div><button class="btn main" id="cuClose">Continue</button></div>
 </div>
+<div class="modal" id="whatsnew" role="dialog" aria-modal="true" aria-labelledby="wnTitle" hidden>
+  <div class="card wide">
+    <h2 id="wnTitle">What's new in 2.0.7</h2>
+    <div id="wnBody" class="whatsnew-body"></div>
+    <button class="btn main" id="wnClose">Got it</button>
+  </div>
+</div>
 
 <!-- Leave AEROVIA_CONFIG commented out to play the single-player build.
      Fill it in (see .env.example) to run against your Supabase project. -->
@@ -293,6 +300,7 @@
 <script src="src/contracts.js"></script>
 <script src="src/crew.js"></script>
 <script src="src/settings.js"></script>
+<script src="src/news.js"></script>
 <script src="src/guide.js"></script>
 <script src="src/ui.js"></script>
 <script>UI.boot();</script>

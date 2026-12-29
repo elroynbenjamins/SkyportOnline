@@ -591,8 +591,8 @@ var Sim = (function () {
       if (!s.seen) {
         s.seen = {}; s.book.concat(s.log).forEach(function (e) { if (e.to && !s.seen[e.to]) stamp(s, e); });
       }
-      if (!s.crew) staffUp(s);
-      if (s.focus === undefined) { s.focus = null; s.focusAt = 0; }
+      if (!s.crew) staffUp(s);                              // a save from before the airline had people
+      if (s.focus === undefined) { s.focus = null; s.focusAt = 0; }     // from before an airline had a focus
       return newClock(s);
     } catch (e) { return freshSave(); }
   }
@@ -768,12 +768,17 @@ var Sim = (function () {
     if (no) return no;
     if (s.fleet.length < 2) return 'You cannot sell your last aircraft.';
     p = salePrice(a); s.cash += p; s.fleet.splice(s.fleet.indexOf(a), 1);
+    crewList(s).forEach(function (c) { if (c.ac === acId) c.ac = null; });       // its crew stays with you
     record(s, { at: Date.now(), kind: 'sale', n: 1, amount: p, what: AC_BY_ID[a.type].name + ' ' + acId });
     save(s);
     return null;
   }
 
-  /* ---- what everything you own actually adds ---- */
+  /* ---- what everything you own actually adds ----
+     One honest list, grouped by what it changes, so a player never has to
+     add nine labels up themselves. Values are numbers; kind says how to
+     read one: 'up' and 'cut' are shares, 'cash' is euros, 'time' is ms.
+     A group with a cap reports what it would pay and what it does pay. */
   function bonuses(s) {
     var L = s.buildings, out = [];
     var row = function (name, scope, kind, value) { return value ? [{ name: name, scope: scope, kind: kind, value: value }] : []; };
@@ -805,6 +810,8 @@ var Sim = (function () {
     return out;
   }
 
+  /* Cost of operating one flight, after your buildings. A worn aircraft
+     burns more; without one this is what a good one costs. */
   function flightCost(s, acType, dist, a) {
     var b = a && band(a), fuel = dist * acType.burnPerKm * (1 - effect(s, 'fuelCut')) * (1 + (b ? b.fuel : 0));
     return Math.round(fuel + acType.fee * (1 - lotFx(s, 'solar')));
@@ -824,6 +831,9 @@ var Sim = (function () {
   function lotOf(s, kind) { return (s.lots || []).filter(function (l) { return l && l.b === kind; })[0] || null; }
   function lotFx(s, kind) { var l = lotOf(s, kind); return l ? LOT_BY_ID[kind].fx[l.lv - 1] : 0; }
   function landOwned(s) { return (s.lots || []).filter(Boolean).length; }
+  /* How easily travellers reach you from the ground. The bus station and the
+     train station add up, to no more than SURFACE_CAP: two ways to the same
+     door are worth less than twice one way. Mirrored by aerovia.surface_fx(). */
   function surfaceFx(s) {
     return Math.min(SURFACE_CAP, SURFACE_LOTS.reduce(function (n, k) { return n + lotFx(s, k); }, 0));
   }

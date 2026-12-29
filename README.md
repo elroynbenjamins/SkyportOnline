@@ -120,11 +120,15 @@ supabase/migrations/
   0011_contracts.sql   contracts with a deadline, and reputation per client
   0012_computer_airlines.sql  computer airlines that take jobs while players are few
   0013_identity.sql      the colour of an airline and the places it has been
-  0013_personnel.sql   pilots, cabin crew and mechanics, and what they learn
-  0013_world_events_and_focus.sql  events derived from the clock, and what kind of airline yours is
   0014_condition.sql     wear, service, flying home empty, second-hand and selling
   0015_signed_in_only.sql  visitors who are not signed in can look, not act
   0016_schedulers.sql      the Office's schedulers fly for online airlines too
+  0017_surface_access.sql  the bus and coach station, and one cap on getting here from the ground
+  0018_personnel.sql       pilots, cabin crew and mechanics, and what they learn
+  0019_world_events_and_focus.sql  events derived from the clock, and what kind of airline yours is
+  0020_events.sql          the event calendar (every entry still a draft)
+  0021_popups.sql          pop-up events, the server side of the generator
+  0022_signed_in_only_again.sql    what 0015 does, once more, for everything added since
 ```
 
 ## The three things worth stealing
@@ -193,7 +197,7 @@ The knobs are `TIME_SCALE` in `src/sim.js` (and
 `aerovia.time_scale()` in SQL), and `START_CASH`, `AIRCRAFT` and `BUILDINGS`
 in `src/data.js` (mirrored in `0009_follow_up.sql`), plus `LAND_PRICES` and
 `LOT_BUILDINGS` (mirrored in `0010_lots.sql`) and `EVENTS`, `EVENT_LIVE` and
-`FOCUSES` (mirrored in `0013_world_events_and_focus.sql`). Change both
+`FOCUSES` (mirrored in `0019_world_events_and_focus.sql`). Change both
 sides; the parity test compares every one of them.
 
 ## Status

@@ -2,7 +2,7 @@
    Three things, in order of how much they would hurt:
 
      1. the calendar in src/events.js and the seed in
-        0013_events.sql say the same thing — a drift here prices the same
+        0020_events.sql say the same thing — a drift here prices the same
         offer two ways and every accept is rejected
      2. every entry obeys the rules in docs/EVENTS_DESIGN.md: window
         length, crowding, caps, and scopes that name real places
@@ -13,22 +13,17 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import vm from 'node:vm';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (...p) => readFileSync(join(here, '..', ...p), 'utf8');
 
-const sandbox = {};
-new Function('g', read('src', 'data.js') +
-  '\n g.AIRPORTS=AIRPORTS; g.AIRPORT_BY_CODE=AIRPORT_BY_CODE; g.AIRCRAFT=AIRCRAFT; g.START_CASH=START_CASH;' +
-  'g.AC_BY_ID=AC_BY_ID; g.BUILDINGS=BUILDINGS; g.BLD_BY_ID=BLD_BY_ID; g.LAND_PRICES=LAND_PRICES; g.LOT_BUILDINGS=LOT_BUILDINGS;' +
-  'g.LOT_BY_ID=LOT_BY_ID; g.HOTEL_HOURS=HOTEL_HOURS; g.CONTRACT_TIERS=CONTRACT_TIERS; g.CLIENTS=CLIENTS; g.NPCS=NPCS;' +
-  'g.NPC_MIN=NPC_MIN; g.CONTRACT_GATE=CONTRACT_GATE; g.CONTRACT_MAX=CONTRACT_MAX;' +
-  'g.CARRIER_A=CARRIER_A; g.CARRIER_B=CARRIER_B; g.CARRIER_C=CARRIER_C;')(sandbox);
-Object.assign(globalThis, sandbox);
-new Function(read('src', 'events.js') +
-  '\nglobalThis.Events = Events; globalThis.EVENTS = EVENTS; globalThis.EVENT_CALENDAR_VERSION = EVENT_CALENDAR_VERSION;')();
+/* data.js the way the page loads it: every top-level const stays visible to
+   the scripts after it, so one context, in the order of index.html. */
 globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
-new Function(read('src', 'sim.js') + '\nglobalThis.Sim = Sim;')();
+for (const f of ['data', 'land', 'events', 'sim']) vm.runInThisContext(read('src', f + '.js'), { filename: f + '.js' });
+const Events = vm.runInThisContext('Events'), Sim = vm.runInThisContext('Sim');
+const EVENTS = Events.all, AIRPORTS = vm.runInThisContext('AIRPORTS');
 
 let fails = 0;
 const fail = (msg) => { console.log(`FAIL  ${msg}`); fails++; };
@@ -40,7 +35,7 @@ const COUNTRIES = new Set(AIRPORTS.map((a) => a.cc));
 
 /* ---- 1. browser calendar vs SQL seed ---- */
 
-const sqlText = read('supabase', 'migrations', '0013_events.sql');
+const sqlText = read('supabase', 'migrations', '0020_events.sql');
 
 const sqlVersion = /event_calendar_version\(\) returns int\s+language sql immutable parallel safe as \$\$ select (\d+) \$\$/.exec(sqlText);
 check(sqlVersion && Number(sqlVersion[1]) === EVENT_CALENDAR_VERSION,
@@ -173,7 +168,7 @@ check(P.enabled === false, 'stage E1: pop-ups are not live yet');
 
 /* The constants the SQL generator reads back. Same crude mirror test as
    the calendar: it only has to notice one side moving. */
-const popSql = read('supabase', 'migrations', '0014_popups.sql');
+const popSql = read('supabase', 'migrations', '0021_popups.sql');
 for (const [name, js] of [['popup_window_ms', P.windowMs], ['popup_life_ms', P.lifeMs]]) {
   const m = new RegExp(`${name}\\(\\) returns bigint\\s+language sql immutable parallel safe as \\$\\$ select \\(([^)]+)\\)::bigint`).exec(popSql);
   check(m && eval(m[1]) === js, `${name} matches SQL (js=${js} sql=${m ? m[1] : 'missing'})`);

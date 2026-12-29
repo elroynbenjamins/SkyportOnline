@@ -1,9 +1,9 @@
 -- =====================================================================
--- 0013_surface_access.sql — getting to the airport from the ground.
+-- 0017_surface_access.sql — getting to the airport from the ground.
 --
 -- Adds the bus and coach station beside the train station, and makes the
 -- two of them share one capped bonus instead of stacking without limit.
--- Run it after 0012. Safe to run twice. Prices, gates and effects mirror
+-- Run it after 0016. Safe to run twice. Prices, gates and effects mirror
 -- LOT_BUILDINGS, SURFACE_CAP and SURFACE_LOTS in src/data.js;
 -- check-parity.mjs compares every one.
 -- =====================================================================

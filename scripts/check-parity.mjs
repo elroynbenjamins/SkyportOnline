@@ -26,7 +26,9 @@ globalThis.localStorage = { getItem: () => null, setItem(){}, removeItem(){} };
 new Function(readFileSync(join(here, '..', 'src', 'events.js'), 'utf8') + '\nglobalThis.Events = Events;')();
 new Function(readFileSync(join(here, '..', 'src', 'sim.js'), 'utf8') + '\nglobalThis.Sim = Sim;')();
 
-const sql = (q) => execSync(`${PSQL} -tAc ${JSON.stringify(q)}`, { encoding: 'utf8' }).trim();
+/* One line: the query goes through a shell, where a quoted newline arrives as
+   a literal backslash-n and Postgres rejects it. */
+const sql = (q) => execSync(`${PSQL} -tAc ${JSON.stringify(q.replace(/\s*\n\s*/g, ' '))}`, { encoding: 'utf8' }).trim();
 let fails = 0;
 const check = (label, js, pg) => {
   const ok = String(js) === String(pg);
@@ -145,7 +147,7 @@ check('events seeded', Events.all.length, sql('select count(*) from aerovia.even
 for (const e of Events.all) {
   const keys = e.scope.kind === 'world' ? '' : (e.scope.codes || e.scope.cc).join(',');
   check(`event ${e.id}`,
-    [e.v, e.scope.kind, keys, e.product, Events.startMs(e), Events.endMs(e), e.demand, e.price, e.live].join(' '),
+    [e.v, e.scope.kind, keys, e.product, Events.startMs(e), Events.endMs(e), e.demand, e.price, e.live ? 't' : 'f'].join(' '),
     sql(`select concat_ws(' ', v, scope, array_to_string(scope_keys, ','), product,
            (extract(epoch from starts_at) * 1000)::bigint, (extract(epoch from ends_at) * 1000)::bigint,
            demand::float8, price::float8, live) from aerovia.events where id = '${e.id}'`));

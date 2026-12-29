@@ -2,7 +2,7 @@
    crew.js — the people screen: who works for you, what rank they have
    reached, which aircraft they are on, who is away on a course, and who is
    looking for work at your airport right now. The rules are in sim.js (and
-   0013_personnel.sql online); this only shows them.
+   0018_personnel.sql online); this only shows them.
 
    Nobody here changes a fare, a cost, a flight time or an XP number. That
    is deliberate for this pass; docs/PERSONNEL.md says what they may affect

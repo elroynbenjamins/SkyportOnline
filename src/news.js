@@ -8,19 +8,19 @@ var News = (function () {
 
   var HIGHLIGHTS = [
     { icon: '🌍', title: 'A living world',
-      text: 'Over 2,000 aircraft from rival airlines fly real great-circle routes across a 3D globe — all derived from the clock, never stored.' },
+      text: 'Over 2,000 computer aircraft fly great-circle legs between real airports across a live world map, all worked out from the clock.' },
     { icon: '✈️', title: 'Build your fleet',
       text: 'Start with a Dornier 228 and grow into widebodies. Buy new or second-hand, watch condition wear down with flying hours, and send aircraft for a service before they ground.' },
     { icon: '🏗️', title: 'Your airport',
-      text: 'Upgrade your terminal, office, gates and cargo hall. Build a bus station on your land to bring in passengers. Every building adds bonuses you can see in one place.' },
+      text: 'Upgrade your office, gates, hangar, fuel farm and cargo shed. Build a bus and coach station on your land to bring in passengers. See what your buildings add to your flights in one list, under Accounts > Statistics.' },
     { icon: '👥', title: 'Crew',
-      text: 'Hire pilots, cabin crew and mechanics. Train them on courses, assign them to aircraft and watch them earn stars and climb the ranks.' },
+      text: 'Hire pilots, cabin crew and mechanics, send them on courses, put pilots and cabin crew on aircraft, and watch everyone earn stars and climb the ranks.' },
     { icon: '📋', title: 'Contracts & clients',
       text: 'Sign contracts with regular clients who pay a bonus for repeated service. Build a reputation and unlock better tiers.' },
     { icon: '🎯', title: 'Airline focus',
-      text: 'From level 5, specialise your airline — regional network, freight division, long haul, charter or training. Each focus boosts matching jobs.' },
+      text: 'From level 5, give your airline a focus: regional network, freight division, long haul, charter and tours, or training. Each trades a strength for a weakness.' },
     { icon: '🤖', title: 'Schedulers',
-      text: 'Upgrade your office and your aircraft fly while you are away. Schedulers pick jobs, plan routes and even send aircraft for a service.' },
+      text: 'Upgrade your office and schedulers keep your aircraft flying for up to 48 minutes after you leave. They take jobs where each aircraft stands and even send aircraft for a service.' },
     { icon: '🗺️', title: 'Stamp book',
       text: 'Collect every airport you land at. Fill continents, track your coverage and see where you have never been.' }
   ];
@@ -28,9 +28,9 @@ var News = (function () {
   var DETAILED = [
     { section: 'The world',
       items: [
-        'A 3D globe with day/night, city lights and weather at your home airport.',
-        'Over 2,000 computer aircraft flying real routes, filling the sky while there are few players.',
-        'Every airport in the world posts jobs on a shared slot board that updates every few minutes.',
+        'A live world map with day/night and city lights, and a 3D view of your home airport with its own weather.',
+        'Over 2,000 computer aircraft fill the sky, flying between real airports.',
+        'All 289 airports in the game post jobs on a shared slot board that refreshes every four minutes.',
         'Jobs have a time window — rivals take them if you are slow.',
         'Map layers: routes, city lights, city names and places you have flown.'
       ] },
@@ -38,17 +38,17 @@ var News = (function () {
       items: [
         'Aircraft ranging from small turboprops to long-haul widebodies, unlocked as you level up.',
         'Second-hand aircraft: cheaper with some hours behind them.',
-        'Aircraft condition drops with flying hours across four bands: good, fair, worn and grounded.',
-        'Each band increases fuel burn; a grounded aircraft needs a service before it can fly.',
+        'Aircraft condition drops with flying hours across four bands: Good, Worn, Poor and Grounded.',
+        'Worn and Poor aircraft burn more fuel; a grounded one needs a service before it can take a job.',
         'Service at any airport — cost depends on the aircraft type and location.'
       ] },
     { section: 'Your airport',
       items: [
         '3D airport view with your buildings and visiting aircraft.',
-        'Five core buildings to upgrade: terminal, office, gates, cargo hall and fuel depot.',
-        'Land lots for additional buildings: bus and coach station, flight school, mail room and more.',
-        'Surface access cap — bigger airports need transport links to keep growing.',
-        'Bonus summary shows every modifier in one place and what each does to your earnings.'
+        'Five core buildings to upgrade: Office, Gates, Hangar, Fuel farm and Cargo shed.',
+        'Six land lots for extra buildings, such as the bus and coach station, Flight academy and Air mail office.',
+        'Surface access: the bus and coach station and train station together add at most 15% to passenger pay.',
+        'A summary under Accounts > Statistics lists what your buildings and land lots add, and where a shared cap applies.'
       ] },
     { section: 'Crew & personnel',
       items: [
@@ -68,30 +68,30 @@ var News = (function () {
     { section: 'Airline focus',
       items: [
         'Five specialisations unlocked at level 5: Regional network, Freight division, Long haul, Charter & tours, and Training airline.',
-        'Each focus gives a meaningful bonus to matching jobs and a smaller penalty elsewhere.',
+        'Four focuses pay more for matching jobs and less for some others; Training airline earns 13% more XP for 5% less pay on every job.',
         'Switching costs a fee that scales with your level.'
       ] },
     { section: 'Schedulers',
       items: [
-        'Office upgrades unlock scheduler seats (1 at level 1, up to 12 at level 6).',
-        'While you are away, schedulers pick jobs from the board, plan routes and fly your aircraft.',
+        'Office upgrades unlock scheduler seats: 1 at Office level 2, up to 12 at level 6.',
+        'While you are away, schedulers take the best-earning job where each aircraft stands and fly it, covering up to 48 minutes of absence.',
         'Schedulers also send aircraft for a service when condition is low.',
         'Scheduler flights earn revenue minus a commission shown in your accounts.',
         'The "Welcome back" catch-up screen reports what your schedulers did while you were away.'
       ] },
-    { section: 'Events (coming soon)',
+    { section: 'Events',
       items: [
-        'Pop-up charters, world events and seasonal shifts on the slot board.',
-        'Short-lived one-off jobs: late charters, positioning deals, diverted cargo and survey flights.',
-        'World events that shift demand and prices for a region or the whole map.',
-        'The calendar and generator are built — the first live events follow soon.'
+        'World events are live now and already change what jobs pay.',
+        'Twelve world events run at any time, raising or lowering what jobs pay around one airport.',
+        'Still to come: dated seasonal events.',
+        'Still to come: short-lived pop-up jobs such as late charters, positioning deals, diverted cargo and survey flights.'
       ] },
     { section: 'Multiplayer',
       items: [
         'Sign in with email, Google or Discord, or play as a guest and claim your airline later.',
         'Every player shares one slot board and one world.',
-        'Computer airlines fill the world with traffic, one leaves for every real player who joins.',
-        'Accounts track your earnings, spending and company value over time.'
+        'Computer airlines fill the world; one of the 60 named ones leaves for each active player until 12 remain.',
+        'Accounts track your earnings and spending over time, and the balance menu shows your company value.'
       ] },
     { section: 'More',
       items: [
@@ -121,12 +121,21 @@ var News = (function () {
     document.getElementById('wnClose').onclick = function () { el.hidden = true; };
   }
 
-  function check() {
+  /* Opens by itself once per version, for an airline that already exists, and
+     never over the first-flight walkthrough. Somebody who starts on this version
+     has nothing new to catch up on, so their first walkthrough counts as seen.
+     guiding() says whether the walkthrough is showing; newcomer, whether this
+     airline has yet to fly. */
+  function check(guiding, newcomer) {
     try {
       if (localStorage.getItem(KEY) === VERSION) return;
-      localStorage.setItem(KEY, VERSION);
+      if (newcomer && guiding()) { localStorage.setItem(KEY, VERSION); return; }
     } catch (e) { return; }
-    setTimeout(show, 1200);
+    setTimeout(function () {
+      if (guiding()) return;                  // not seen, so it is offered next visit
+      try { localStorage.setItem(KEY, VERSION); } catch (e) { return; }
+      show();
+    }, 1200);
   }
 
   return { check: check, show: show, VERSION: VERSION };

@@ -1139,7 +1139,6 @@ var UI = (function () {
     };
     el('cuClose').onclick = function () { el('catchup').hidden = true; };
     el('wnClose').onclick = function () { el('whatsnew').hidden = true; };
-    News.check();
     document.addEventListener('pointerdown', function (e) {                  // menus close when you look away
       all('details.pop[open]', function (d) { if (!d.contains(e.target)) d.open = false; });
     });
@@ -1194,6 +1193,8 @@ var UI = (function () {
     if (window.ResizeObserver) new ResizeObserver(guideLayout).observe(el('flightGuide'));
     if (guide.initialView()) guideNavigate(guide.initialView()); else setMode(prefs.open);
     showCatchUp(gap, events);
+    /* after the guide, so that it knows whether a walkthrough is showing */
+    if (typeof News !== 'undefined') News.check(function () { return guide.active(); }, Guide.fresh(S));
 
     var lastSettle = 0, lastDraw = 0, lastFrame = 0;
     var settle = function () {

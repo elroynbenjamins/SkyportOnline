@@ -1,6 +1,6 @@
 # Aerovia — long-term economy, level progression and technical balance
 
-Status: candidate specification, 17 December 2026. **No live balance changes.** Read with [airline design](LONG_TERM_AIRLINE_DESIGN.md) and [community roadmap](COMMUNITY_FEEDBACK_ROADMAP.md). All numeric targets are starting hypotheses to simulate and test against real players, not evidence of observed retention or a finalized economy. Use EUR internally as integer cents; distinguish real and game time everywhere. Design for months of growth, not rapid unlocks or forced daily attendance.
+Status: candidate specification, 17 December 2026. **No live balance changes.** Read with [airline design](LONG_TERM_AIRLINE_DESIGN.md), [community roadmap](COMMUNITY_FEEDBACK_ROADMAP.md) and [supply chain design](SUPPLY_CHAIN_DESIGN.md). All numeric targets are starting hypotheses to simulate and test against real players, not evidence of observed retention or a finalized economy. Use EUR internally as integer cents; distinguish real and game time everywhere. Design for months of growth, not rapid unlocks or forced daily attendance.
 
 ## 1. Baseline audit (current main before this documentation change)
 

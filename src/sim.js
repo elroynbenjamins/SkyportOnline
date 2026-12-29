@@ -287,6 +287,23 @@ var Sim = (function () {
   var MIN_HOP = 120;                // km; nobody books a flight shorter than this
   var MAX_FERRY = 500;              // km an aircraft may fly empty to a pick-up
   var FERRY_TURN = 15 * 60000;      // game time on the ground between the two
+  var MIN_SHARE = 0.25;             // the least of a shipment an aircraft may take
+  var STARTER_SLOTS = 2;            // jobs per airport sized for a first aircraft
+  var PART_BASE = 0.55;             // of a job's fee is the trip; the rest is the load
+
+  /* ---- what a job actually consists of ----
+     Every offer carries a counted payload: passengers, or kilograms of
+     freight. It is sized for the class the job is posted for, so an
+     aircraft of that class lifts all of it and anything smaller lifts a
+     part and is paid for the part. Mirrored in aerovia.offer_units(). */
+  function unitsFor(want, cargo, load) {
+    return cargo ? Math.round(want.cargoT * 1000 * load) : Math.max(1, Math.round(want.seats * load));
+  }
+  /* What one aircraft can lift of that payload, in the same unit. */
+  function holdOf(ty, cargo) { return cargo ? Math.round(ty.cargoT * 1000) : ty.seats; }
+  /* An older server sends no payload; then the aircraft is the limit. */
+  function carriedBy(o, ty) { return o.units ? Math.min(o.units, holdOf(ty, o.cargo)) : holdOf(ty, o.cargo); }
+  function shareOf(o, ty) { return o.units ? carriedBy(o, ty) / o.units : 1; }
 
   /* The nearest 60 airports worth flying to. aerovia.near holds the same. */
   var nearJobs = {};
@@ -328,8 +345,11 @@ var Sim = (function () {
     var load = 0.58 + rnd(seed ^ 0x2222) * 0.40;
     var urgency = rnd(seed ^ 0x3333) < 0.12 ? 1.45 : 1;
 
-    /* The class of aircraft the job is sized for. */
-    var want = wantFor(dist, cargo);
+    /* The class the job is sized for. The first two an airport posts are
+       sized for a starting aircraft, so every airport keeps a service
+       floor a newcomer can lift whole. Mirrored in aerovia.offer(). */
+    var want = n < STARTER_SLOTS ? AIRCRAFT[0] : wantFor(dist, cargo);
+    var units = unitsFor(want, cargo, load);
 
     var open    = win * WINDOW_MS + Math.floor(rnd(seed ^ 0x4444) * WINDOW_MS * 0.8);
     /* With fewer computer airlines about, they leave more of the jobs alone.
@@ -339,7 +359,7 @@ var Sim = (function () {
 
     var o = {
       id: win + ':' + idx, win: win, A: A, B: B, dist: Math.round(dist),
-      cargo: cargo, want: want, load: load, cong: cong, mult: congMult,
+      cargo: cargo, want: want, units: units, load: load, cong: cong, mult: congMult,
       congDrop: Math.round((1 - congMult) * 100), urgent: urgency > 1, urgency: urgency,
       openAt: open, rivalAt: rivalAt, rival: rivals[Math.floor(rnd(seed ^ 0x6666) * rivals.length)] || '',
       event: eventFor(A, B, cargo, open)
@@ -495,10 +515,15 @@ var Sim = (function () {
   }
 
   /* Revenue for flying offer `o` with aircraft type `ty`.
-     A bigger aircraft earns more, but only up to what the job is worth. */
+     A bigger aircraft earns more, but only up to what the job is worth.
+     PART_BASE of the fee is for making the trip at all and the rest is
+     for the load, so an aircraft that lifts only part of a shipment keeps
+     the trip money and loses the rest in proportion. One that lifts all of
+     it is paid as if there were no payload. */
   function grossFor(o, ty) {
     var rate = Math.min(ty.ratePerKm, o.want.ratePerKm * 1.12);
-    return Math.round(o.dist * rate * (0.70 + 0.30 * o.load) * o.mult * o.urgency * (o.event ? o.event.mult : 1));
+    var part = PART_BASE + (1 - PART_BASE) * shareOf(o, ty);
+    return Math.round(o.dist * rate * (0.70 + 0.30 * o.load) * o.mult * o.urgency * (o.event ? o.event.mult : 1) * part);
   }
 
   /* When an aircraft can next take off: now, or after it lands and turns round. */
@@ -539,6 +564,7 @@ var Sim = (function () {
     var ty = AC_BY_ID[a.type], at = whereIs(s, a), ferry = Math.round(gcDistance(at, o.A));
     var pay = flightPay(s, o, ty), cost = flightCost(s, ty, o.dist + ferry, a);
     return { ac: a, ty: ty, at: at, ferry: ferry, pay: pay, cost: cost, net: pay - cost,
+             units: o.units, carried: carriedBy(o, ty), share: shareOf(o, ty),
              dur: (ferry + o.dist) / ty.speed * 3600000 * (1 - lotFx(s, 'weather')) + 22 * 60000 + (ferry ? FERRY_TURN : 0) };
   }
   /* Why this aircraft can never take this job from where it is, or ''. */
@@ -551,6 +577,7 @@ var Sim = (function () {
     if (o.cargo && (s.buildings.cargo || 1) < 2) return 'shed';      // the server refuses these too
     if (o.cargo && ty.cargoT < 2) return 'hold';
     if (!o.cargo && !ty.seats) return 'seats';
+    if (shareOf(o, ty) < MIN_SHARE) return 'part';   // claiming a job takes all of it off the board
     if (readyAt(s, a) > closesAt(o.id)) return 'late';              // the job is off the board before it could leave
     return '';
   }
@@ -952,6 +979,7 @@ var Sim = (function () {
     var A = AIRPORT_BY_CODE[c.from], B = AIRPORT_BY_CODE[c.to], at = whereIs(s, a), x;
     if (gcDistance(at, B) < gcDistance(at, A)) { x = A; A = B; B = x; }
     var o = { id: 'k', A: A, B: B, dist: c.dist, cargo: c.cargo, want: AC_BY_ID[c.want], load: .85, urgency: 1 + CONTRACT_TIERS[c.tier].extra, mult: 1 };
+    o.units = unitsFor(o.want, o.cargo, o.load);
     var q = quote(s, o, a), T = CONTRACT_TIERS[c.tier], go = readyAt(s, a);
     q.offer = o; q.go = go;
     q.no = unfit(s, o, a, MAX_FERRY) || (c.done + contractOut(s, c) >= T.legs ? 'full' : toReal(go + q.dur) > c.until ? 'deadline' : '');
@@ -971,6 +999,7 @@ var Sim = (function () {
   function refusal(no, acId, offer) {
     return { booked: acId + ' already has a next flight.', grounded: acId + ' needs a service before it can fly again.', late: 'That job closes before ' + acId + ' is ready.', far: acId + ' is too far from ' + offer.A.city + '.', range: acId + ' cannot reach ' + offer.B.city + '.',
              shed: 'Freight needs a cargo shed.', hold: acId + ' cannot carry freight.', seats: acId + ' has no seats.',
+             part: acId + ' would carry too little of that load.',
              full: 'All flights of this contract are booked.', deadline: 'That flight would land after the deadline.' }[no];
   }
 
@@ -1381,6 +1410,8 @@ var Sim = (function () {
     CREW_WINDOW_MS:CREW_WINDOW_MS, crewWin:crewWin, candidate:candidate, crewBoard:crewBoard, crewStars:crewStars, crewNext:crewNext,
     crewList:crewList, crewOfRole:crewOfRole, findCrew:findCrew, crewOn:crewOn, crewBusy:crewBusy, crewCap:crewCap, crewFull:crewFull,
     hire:hire, dismiss:dismiss, assign:assign, train:train, crewBack:crewBack, staffUp:staffUp,
-    crewRank:crewRank, crewPast:crewPast, crewFrom:crewFrom, courseName:courseName, courseDone:courseDone
+    crewRank:crewRank, crewPast:crewPast, crewFrom:crewFrom, courseName:courseName, courseDone:courseDone,
+    unitsFor:unitsFor, holdOf:holdOf, carriedBy:carriedBy, shareOf:shareOf,
+    MIN_SHARE:MIN_SHARE, STARTER_SLOTS:STARTER_SLOTS, PART_BASE:PART_BASE
   };
 })();

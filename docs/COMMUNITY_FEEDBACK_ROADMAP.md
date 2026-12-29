@@ -13,7 +13,7 @@ Treat this as a durable source of ideas and validation questions. Do not impleme
 
 | Area | Current repository evidence | Implication |
 | --- | --- | --- |
-| Market | [sim.js](../src/sim.js), [ui.js](../src/ui.js), [0012](../supabase/migrations/0012_computer_airlines.sql) | Deterministic airport offers, passenger/freight, NPC competition, 500 km hard ferry cap, market search/sort/radius. Extend filtering and balance. |
+| Market | [sim.js](../src/sim.js), [ui.js](../src/ui.js), [0012](../supabase/migrations/0012_computer_airlines.sql) | Deterministic airport offers, passenger/freight, NPC competition, 500 km hard ferry cap, market search/sort/radius. Offers carry a counted payload and are paid for the share an aircraft lifts; see [supply chain design](SUPPLY_CHAIN_DESIGN.md) Pass 0. Extend filtering and balance. |
 | Scheduling | [sim.js](../src/sim.js), [net.js](../src/net.js), [0009](../supabase/migrations/0009_follow_up.sql) | One follow-up and cancellation work in the client/API; multi-leg planning and online automatic schedulers are outstanding. |
 | Automation | [ARCHITECTURE.md](ARCHITECTURE.md), [data.js](../src/data.js) | Office has 0/1/3/5/8/12 scheduler seats and commission ladder. Local offline catch-up only; online office automation is a documented gap. |
 | Infrastructure | [data.js](../src/data.js), [0010](../supabase/migrations/0010_lots.sql) | Office, gates, hangar, fuel farm, cargo shed; six optional lots and eight building types including solar, mail, shops, academy, weather, hotel, cold store and station. Extend, not duplicate. |
@@ -72,7 +72,7 @@ Owner direction: Skyrama is the main inspiration, with Lastavia and other airpor
 | P2 | Alliances, research, tenders and specializations | Add cooperative play and distinct business strategies on top of stable operations; order depends on player evidence. |
 | P1 parallel | Event calendar foundation and pop-up events | Versioned calendar with JS/SQL parity and settlement provenance; short airline-scoped opportunities with idempotent claims and no offline loss. See [events design](EVENTS_DESIGN.md). |
 | P2/P3 | World events, alliance events, airport services and legacy | Opportunities rather than offline punishment; cooperative goals with capped dominance and participation rewards; long-term achievements, museum and annual recap. |
-| P3 | Supply chains, multimodal feeders, world projects | Optional expansions; avoid bloating core airline gameplay. |
+| P3 | Supply chains, multimodal feeders, world projects | Optional expansions; avoid bloating core airline gameplay. Staged passes and prerequisites in [supply chain design](SUPPLY_CHAIN_DESIGN.md). |
 
 P0/P1/P2/P3 are proposed priorities based on existing gaps, player friction, dependencies and votes; not promises or dates.
 
@@ -90,7 +90,7 @@ Highest-voted requests:
 | 6 | 14 | Destination-country filters. |
 | 7 | 14 | More tender opportunities/multiple winners. |
 | 8 | 13 | Incremental automation seats instead of expensive bundles. |
-| 9 | 12 | Mixed aircraft capacities for contract fulfillment. |
+| 9 | 12 | Mixed aircraft capacities for contract fulfillment. Partly addressed: an undersized aircraft may now take a share of a job or contract leg and is paid for that share. |
 | 10 | 11 | More useful late-game building upgrades. |
 | 11–12 | 11 each | Expandable alliances and better recruitment. |
 | 13–14 | 10 each | Dispatcher regional rules and alliance tenders. |
@@ -139,7 +139,7 @@ Start with searchable alliances, invites, roles, member cap, public hubs and ran
 **Priority:** P1 · **Status:** Partial  
 **Source IDs (net votes):** #5 (14), #10 (11), #16 (9), #18 (8), #21 (7), #22 (7), #41 (5), #52 (4), #54 (4), #58 (4), #85 (3), #87 (3), #99 (3), #103 (3), #109 (3), #117 (2), #121 (2), #125 (2), #134 (2), #155 (0), #172 (-3), #123 (2).
 
-Current five core ladders and six lots with eight building types already create trade-offs. Add aggregate effects, later upgrades only where ROI warrants, mobile list fallback, affordable reconfiguration, operational first unit, and more service-specific metrics. Cargo/warehouse stock, batches, minimum reserves, disposal and dispatch modes require a real inventory economy; stage passengers/bags/cargo and support belly capacity only after capacity modeling. Avoid adding plots just to let everyone build everything.
+Current five core ladders and six lots with eight building types already create trade-offs. Add aggregate effects, later upgrades only where ROI warrants, mobile list fallback, affordable reconfiguration, operational first unit, and more service-specific metrics. Cargo/warehouse stock, batches, minimum reserves, disposal and dispatch modes require a real inventory economy; stage passengers/bags/cargo and support belly capacity only after capacity modeling. The staging, prerequisites and kill conditions for that inventory economy are in [supply chain design](SUPPLY_CHAIN_DESIGN.md). Avoid adding plots just to let everyone build everything.
 
 ### Renewables and alternative propulsion
 
@@ -181,14 +181,14 @@ Existing accounts show scheduler commission category locally, ranking (up to 100
 **Priority:** P3 · **Status:** Exploration  
 **Source IDs (net votes):** #38 (5), #98 (3), #107 (3), #115 (2), #152 (0), #173 (-3).
 
-Existing train station and bus and coach station are passenger-pay bonuses, not a transport simulation. Together they are a single capped surface-access budget (+15% at most, SURFACE_CAP in src/data.js), with the bus station as the mid-game rung at level 5 and the train station as the late one at level 12. Prefer airline-native connecting passengers and cargo, dedicated feeder filters, route radius and no double booking. Consider intermodal only if it improves core airline decisions, with explicit internal/alliance/public release settings.
+Existing train station and bus and coach station are passenger-pay bonuses, not a transport simulation. Together they are a single capped surface-access budget (+15% at most, SURFACE_CAP in src/data.js), with the bus station as the mid-game rung at level 5 and the train station as the late one at level 12. Prefer airline-native connecting passengers and cargo, dedicated feeder filters, route radius and no double booking. Consider intermodal only if it improves core airline decisions, with explicit internal/alliance/public release settings. Feeders and consolidation are staged as Pass 2 of the [supply chain design](SUPPLY_CHAIN_DESIGN.md), after counted payload and warehouse stock; intermodal stays out of scope there.
 
 ### Player-driven demand and world projects
 
 **Priority:** P3 · **Status:** Exploration — world events shipped  
 **Source IDs (net votes):** #95 (3), #113 (2), #142 (1).
 
-Clock-derived world events ([0019](../supabase/migrations/0019_world_events_and_focus.sql)) already move regional demand without storing anything, and are the place to hang further demand work. Investigate bounded passenger/cargo demand feedback and cooperative airport runway, terminal or regional connectivity projects. Recognize materials/logistics as well as cash contributions. Avoid a full factory/rail economy until the core flight loop is strong; keep regional projects appropriate to aviation.
+Clock-derived world events ([0019](../supabase/migrations/0019_world_events_and_focus.sql)) already move regional demand without storing anything, and are the place to hang further demand work. Investigate bounded passenger/cargo demand feedback and cooperative airport runway, terminal or regional connectivity projects. Recognize materials/logistics as well as cash contributions. Avoid a full factory/rail economy until the core flight loop is strong; keep regional projects appropriate to aviation. Specified as Pass 3 of the [supply chain design](SUPPLY_CHAIN_DESIGN.md), gated on alliances and on a working stock economy.
 
 ## First-party community feature board — early P1, parallel track
 

@@ -57,11 +57,21 @@ check('window_ms', Sim.WINDOW_MS, sql('select aerovia.window_ms()'));
 check('offers_per_airport', Sim.OFFERS_PER_AIRPORT, sql('select aerovia.offers_per_airport()'));
 check('max_ferry_km', Sim.MAX_FERRY, sql('select aerovia.max_ferry_km()'));
 check('min_hop_km', Sim.MIN_HOP, sql('select aerovia.min_hop_km()'));
+check('min_share', Sim.MIN_SHARE, sql('select aerovia.min_share()::float8'));
+check('starter_slots', Sim.STARTER_SLOTS, sql('select aerovia.starter_slots()'));
+check('part_base', Sim.PART_BASE, sql('select aerovia.part_base()::float8'));
 check('first_range_km', AIRCRAFT[0].range, sql('select aerovia.first_range_km()'));
 // money: what the page shows is what the server takes
 check('start_cash', START_CASH * 100, sql('select aerovia.start_cash()'));
 for (const t of AIRCRAFT) check(`aircraft ${t.id}`, [t.price * 100, t.ratePerKm, t.burnPerKm, t.fee, t.range, t.speed, t.seats, t.cargoT, t.minLevel].join(' '),
   sql(`select concat_ws(' ', price, rate_per_km::float8, burn_per_km::float8, fee, range_km, speed_kmh, seats, cargo_t::float8, min_level) from aerovia.aircraft_types where id = '${t.id}'`));
+for (const t of AIRCRAFT) for (const cargo of [false, true]) {
+  check(`hold ${t.id} ${cargo ? 'freight' : 'seats'}`, Sim.holdOf(t, cargo),
+    sql(`select aerovia.hold_of('${t.id}', ${cargo})`));
+  // 0.85 is what a contract flight carries
+  for (const load of [0.58, 0.75, 0.85, 0.98]) check(`units ${t.id} ${cargo ? 'kg' : 'pax'} @${load}`,
+    Sim.unitsFor(t, cargo, load), sql(`select aerovia.offer_units('${t.id}', ${cargo}, ${load})`));
+}
 for (const b of BUILDINGS) check(`building ${b.id}`, b.levels.map((l) => `${l.cost * 100}@${l.gate}`).join(' '),
   sql(`select string_agg(aerovia.building_cost('${b.id}', i) || '@' || aerovia.building_gate('${b.id}', i), ' ' order by i) from generate_series(1, 7) i`));
 check('land', LAND_PRICES.map((l) => `${l.cost * 100}@${l.gate}`).join(' '),
@@ -76,14 +86,40 @@ for (let l = 1; l <= 6; l++) {
 }
 // 5. the jobs themselves, at every airport: same places, distance and size
 const w0 = Sim.windowOf(Sim.now()), per = Sim.OFFERS_PER_AIRPORT;
-const pg = sql(`select string_agg(concat_ws(' ', o.offer_id, o.from_code, o.to_code, o.dist_km, o.want_type, o.cargo, o.open_ms), ',' order by i) from generate_series(0, ${AIRPORTS.length * per - 1}) i, lateral aerovia.offer(${w0}, i) o`).split(',');
+const pg = sql(`select string_agg(concat_ws(' ', o.offer_id, o.from_code, o.to_code, o.dist_km, o.want_type, o.cargo, o.open_ms, o.units), ',' order by i) from generate_series(0, ${AIRPORTS.length * per - 1}) i, lateral aerovia.offer(${w0}, i) o`).split(',');
 const js = [];
 for (let i = 0; i < AIRPORTS.length * per; i++) {
   const o = Sim.buildOffer(w0, i, Sim.now());
-  if (o) js.push([o.id, o.A.code, o.B.code, o.dist, o.want.id, o.cargo ? 't' : 'f', o.openAt].join(' '));
+  if (o) js.push([o.id, o.A.code, o.B.code, o.dist, o.want.id, o.cargo ? 't' : 'f', o.openAt, o.units].join(' '));
 }
 check('jobs posted', js.length, pg.length);
 js.forEach((o, i) => { if (o !== pg[i]) check('job', o, pg[i]); });
+// 5b. pay: the page's own figure for every class of aircraft against every
+//     kind of job, events and the payload included. The page counts in euros
+//     and the server in cents, so they may differ by the euro's rounding.
+//     The server has no congestion, so none is applied here.
+{
+  const jobs = [], seen = {};
+  for (let i = 0; i < AIRPORTS.length * per && jobs.length < 24; i++) {
+    const o = Sim.buildOffer(w0, i, Sim.now());
+    if (!o) continue;
+    const k = [o.want.id, o.cargo, o.urgent, !!o.event].join();
+    if (!seen[k]) { seen[k] = true; jobs.push({ o, i }); }
+  }
+  const rows = sql(`select string_agg(concat_ws(' ', o.offer_id, ty.id,
+      aerovia.offer_pay(o.dist_km, o.load, o.urgency, o.want_type, ty.id, o.cargo, 1,
+                        aerovia.event_mult(o.from_code, o.to_code, o.cargo, o.open_ms), o.units),
+      aerovia.lifts_enough(ty.id, o.cargo, o.units)), ',')
+    from unnest(array[${jobs.map((j) => j.i).join()}]) i, lateral aerovia.offer(${w0}, i) o, aerovia.aircraft_types ty`).split(',').map((x) => x.split(' '));
+  check('pay pairs compared', jobs.length * AIRCRAFT.length, rows.length);
+  for (const [id, type, cents, takes] of rows) {
+    const o = jobs.find((j) => j.o.id === id).o, ty = AC_BY_ID[type];
+    const js = Sim.grossFor(Object.assign({}, o, { mult: 1 }), ty);
+    if (Math.abs(js * 100 - +cents) > 50) check(`pay ${id} by ${type}`, js * 100, cents);
+    const may = Sim.shareOf(o, ty) >= Sim.MIN_SHARE ? 't' : 'f';
+    if (may !== takes[0]) check(`may ${type} take ${id}`, may, takes);
+  }
+}
 // 6. contracts: the rules, then every airport's list
 check('contract limits', [CONTRACT_GATE, CONTRACT_MAX, Sim.CONTRACT_WINDOW].join(' '), sql("select concat_ws(' ', aerovia.contract_gate(), aerovia.contract_max(), aerovia.contract_window_ms())"));
 CONTRACT_TIERS.forEach((t, i) => { for (const k of ['need', 'legs', 'hours', 'extra', 'bonus', 'rep']) check(`contract ${t.name} ${k}`, t[k], sql(`select aerovia.contract_tier(${i}, '${k}')::float8`)); });

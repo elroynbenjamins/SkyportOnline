@@ -23,6 +23,7 @@ var Contracts = (function () {
     var can = all.filter(function (q) { return !q.no; }).sort(function (a, b) { return b.net / b.dur - a.net / a.dur; });
     var why = { grounded: 'Your aircraft needs a service first.', booked: 'Your aircraft all have a next flight already.', far: 'None of your aircraft is close enough. They can fly up to ' + Prefs.dist(Sim.MAX_FERRY) + ' empty to get there.',
       range: 'None of your free aircraft can fly this far.', shed: 'Freight needs a cargo shed. Upgrade it at your airport.', hold: 'None of your free aircraft can carry freight.', seats: 'None of your free aircraft has seats.',
+      part: 'None of your free aircraft can lift at least a quarter of this load.',
       deadline: 'There is not enough time left for another flight.', full: 'Every flight is booked. They only have to land.' };
     var no = all.length ? all[0].no : 'range';
     return '<article class="deal"><div class="top"><div><h3>' + city(c.from) + ' and ' + city(c.to) + '</h3><p>' + CLIENTS[c.client].name + ', ' + load(c) + ', ' + Prefs.dist(c.dist) + ' in either direction</p></div>' + tier(c.tier) + '</div>' +

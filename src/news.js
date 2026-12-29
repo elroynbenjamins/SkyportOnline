@@ -81,7 +81,6 @@ var News = (function () {
       ] },
     { section: 'Events',
       items: [
-        'World events are live now and already change what jobs pay.',
         'Twelve world events run at any time, raising or lowering what jobs pay around one airport.',
         'Still to come: dated seasonal events.',
         'Still to come: short-lived pop-up jobs such as late charters, positioning deals, diverted cargo and survey flights.'
@@ -132,7 +131,8 @@ var News = (function () {
       if (newcomer && guiding()) { localStorage.setItem(KEY, VERSION); return; }
     } catch (e) { return; }
     setTimeout(function () {
-      if (guiding()) return;                  // not seen, so it is offered next visit
+      var back = document.getElementById('catchup');
+      if (guiding() || (back && !back.hidden)) return;     // not seen, so it is offered next visit
       try { localStorage.setItem(KEY, VERSION); } catch (e) { return; }
       show();
     }, 1200);

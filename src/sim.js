@@ -610,11 +610,14 @@ var Sim = (function () {
   }
 
   /* What it takes for one aircraft to do one job: the empty leg to the
-     pick-up, if it is not there already, then the job itself. */
+     pick-up, if it is not there already, then the job itself. `toward` is how
+     many km nearer home that leaves it (less than nothing: farther off), and
+     null for an aircraft already at home, which has no way back to find. */
   function quote(s, o, a) {
     var ty = AC_BY_ID[a.type], at = whereIs(s, a), ferry = Math.round(gcDistance(at, o.A));
-    var pay = flightPay(s, o, ty), cost = flightCost(s, ty, o.dist + ferry, a);
-    var q = { ac: a, ty: ty, at: at, ferry: ferry, pay: pay, cost: cost, net: pay - cost,
+    var pay = flightPay(s, o, ty), cost = flightCost(s, ty, o.dist + ferry, a), home = AIRPORT_BY_CODE[s.home];
+    var toward = at.code === s.home ? null : Math.round(gcDistance(at, home)) - Math.round(gcDistance(o.B, home));
+    var q = { ac: a, ty: ty, at: at, ferry: ferry, pay: pay, cost: cost, net: pay - cost, toward: toward,
               dur: (ferry + o.dist) / ty.speed * 3600000 * (1 - lotFx(s, 'weather')) + 22 * 60000 + (ferry ? FERRY_TURN : 0) };
     return o.popup ? popupQuote(s, o, q) : q;
   }

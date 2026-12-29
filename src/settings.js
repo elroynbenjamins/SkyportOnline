@@ -114,7 +114,7 @@ var Settings = (function () {
       Array.isArray(s.fleet) && s.fleet.length && s.fleet.every(function (a) { return a && reg(a.id) && AC_BY_ID[a.type] && num(a.freeAt) && port(a.at) && (a.cond === undefined || (num(a.cond) && a.cond >= 0 && a.cond <= 100 && num(a.hours) && a.hours >= 0)) && (a.careAt === undefined || num(a.careAt)); }) &&
       (s.used === undefined || (Array.isArray(s.used) && s.used.every(function (x) { return /^\d+:\d+$/.test(x); }))) &&
       Array.isArray(s.flights) && s.flights.every(function (f) {
-        return f && /^(\d+:\d+|k\d+:\d+:\d+|h[A-Z0-9]+:\d+)$/.test(f.id) && (f.contract === undefined || /^\d+:\d+$/.test(f.contract)) && reg(f.acId) && port(f.from) && port(f.to) && (!f.ferryFrom || port(f.ferryFrom)) && [f.dist, f.departAt, f.arriveAt, f.pay, f.cost].every(num); }) &&
+        return f && /^(\d+:\d+|k\d+:\d+:\d+|h[A-Z0-9]+:\d+|p\d+)$/.test(f.id) && (f.contract === undefined || /^\d+:\d+$/.test(f.contract)) && reg(f.acId) && port(f.from) && port(f.to) && (!f.ferryFrom || port(f.ferryFrom)) && [f.dist, f.departAt, f.arriveAt, f.pay, f.cost].every(num); }) &&
       (!s.contracts || (Array.isArray(s.contracts) && s.contracts.length <= CONTRACT_MAX && s.contracts.every(function (c) {
         return c && /^\d+:\d+$/.test(c.id) && port(c.from) && port(c.to) && CONTRACT_TIERS[c.tier] && CLIENTS[c.client] && num(c.tier) && num(c.client) && typeof c.cargo === 'boolean' &&
           Object.prototype.hasOwnProperty.call(AC_BY_ID, c.want) && [c.dist, c.done, c.n, c.until, c.bonus].every(num); }) &&

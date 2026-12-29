@@ -368,7 +368,9 @@ var UI = (function () {
   var WHY = { late: 'Closes before your aircraft is ready', range: 'Needs an aircraft with more range', shed: 'Needs a cargo shed at level 2', hold: 'Needs an aircraft that carries freight', seats: 'Needs an aircraft with seats', grounded: 'Your aircraft needs a service first' };
 
   /* Match each job with the aircraft that would do it best: a free one that
-     earns most from where it stands, else the one that is free soonest. */
+     earns most from where it stands, else the one that is free soonest. Sorted
+     toward home, it is the one the job brings furthest back instead, or a plane
+     already at home would hide what the job does for one that is away. */
   function match(o, t) {
     var best = null, why = null;
     crew().forEach(function (a) {
@@ -377,24 +379,41 @@ var UI = (function () {
       var q = Sim.quote(S, o, a);
       q.free = Sim.isFree(S, a);
       q.ready = q.free ? 0 : Sim.readyAt(S, a) - t;
-      if (!best || (q.free && !best.free) || (q.free === best.free && (q.free ? q.net > best.net : q.ready < best.ready))) best = q;
+      var back = prefs.sort === 'home' && best ? wayBack(q) - wayBack(best) : 0;
+      if (!best || back > 0 || (!back && ((q.free && !best.free) || (q.free === best.free && (q.free ? q.net > best.net : q.ready < best.ready))))) best = q;
     });
     return best ? { o: o, q: best, why: '' } : why ? { o: o, q: null, why: WHY[why] } : null;
+  }
+  /* Worth changing aircraft for: only a flight that both brings one back and
+     earns. Otherwise the usual choice stands. */
+  function wayBack(q) { return q.toward > 0 && q.net > 0 ? q.toward : 0; }
+  function homeward(q) { return q.toward === null ? -1e9 : q.toward; }         // at home already: last
+  /* The words for it. The table has a column head to say "home", so is shorter. */
+  function homeText(o, q, short) {
+    if (!q || q.toward === null) return '';
+    if (o.B.code === S.home) return 'Lands at home';
+    if (!q.toward) return short ? 'No closer' : 'No closer to home';
+    return Prefs.dist(Math.abs(q.toward)) + (q.toward > 0 ? ' closer' : ' farther') + (short ? '' : q.toward > 0 ? ' to home' : ' from home');
   }
   var SORT = {
     rate: function (m) { return -m.q.net / m.q.dur; },
     net:  function (m) { return -m.q.net; },
     near: function (m) { return m.q.ferry * 1e5 + m.o.dist; },
     time: function (m) { return m.q.dur; },
+    home: function (m) { return -homeward(m.q); },
     /* only in the large list, by its column heads */
     from: function (m) { return m.o.A.city; }, to: function (m) { return m.o.B.city; }, dist: function (m) { return m.o.dist; },
     ready: function (m) { return m.q.ready; }, close: function (m) { return Sim.closesAt(m.o.id); }
   };
-  var SHORT = ['rate', 'net', 'near', 'time'], DOWN = { rate: 1, net: 1 };          // best first means high to low
+  var SHORT = ['rate', 'net', 'near', 'time', 'home'], DOWN = { rate: 1, net: 1, home: 1 };          // best first means high to low
   function table() { return prefs.wide && window.innerWidth > 860; }
   function order(a, b) {
     var f = SORT[prefs.sort], x = f(a), y = f(b), d = typeof x === 'string' ? x.localeCompare(y) : x - y, big = table();
-    return (big ? 0 : b.q.free - a.q.free) || (big && prefs.flip ? -d : d) || (a.o.id < b.o.id ? -1 : 1);
+    /* toward home: aircraft already there go last whichever way it is turned,
+       and jobs that bring one equally far back go by what they earn */
+    var home = prefs.sort === 'home';
+    return (home && (a.q.toward === null) - (b.q.toward === null)) || (big ? 0 : b.q.free - a.q.free) || (big && prefs.flip ? -d : d) ||
+      (home && SORT.rate(a) - SORT.rate(b)) || (a.o.id < b.o.id ? -1 : 1);
   }
   function wanted(o) {
     if (!jobWide()) return true;
@@ -431,10 +450,10 @@ var UI = (function () {
         '<span class="from">' + esc(o.A.city) + '</span><span class="dest">' + esc(o.B.city) + '</span></button>' +
       '<div class="pay"><b data-p="net"></b><button class="btn fly" data-fly></button></div>' +
       '<button class="cells" data-see><span><i class="sign">' + o.A.code + '</i><b>' + esc(o.A.city) + '</b><small data-p="first"></small></span>' +
-        '<span><i class="sign to">' + o.B.code + '</i><b>' + esc(o.B.city) + '</b><small data-p="tag"></small></span>' +
+        '<span><i class="sign to">' + o.B.code + '</i><b>' + esc(o.B.city) + '</b><small data-p="tag"></small><small data-p="back"></small></span>' +
         '<span data-p="dist"></span><span class="c-kind">' + (o.cargo ? 'Freight' : 'Passengers') + '</span><span data-p="time"></span>' +
         '<span><b data-p="ac"></b><small data-p="when"></small></span><span data-p="left"></span><span class="c-rate" data-p="rate"></span></button>' +
-      '<p class="facts"><span data-p="facts"></span> <em data-p="note"></em></p>' +
+      '<p class="facts"><span data-p="facts"></span> <em data-p="note"></em><span data-p="home"></span></p>' +
       '<p class="ferry" data-p="ferry"></p><div class="fuse"><i data-p="fuse"></i></div>';
     var r = { el: n, btn: n.querySelector('[data-fly]'), p: {}, gone: 0 };
     Array.prototype.forEach.call(n.querySelectorAll('[data-p]'), function (x) { r.p[x.getAttribute('data-p')] = x; });
@@ -451,7 +470,9 @@ var UI = (function () {
     if (!box) return;
     var o = Store.popup ? Store.popup() : null;
     var m = o ? match(o, t) : null;
-    popOffer = m && m.q ? o : null;                   // only offer what can be flown
+    var next = m && m.q ? o : null;                   // only offer what can be flown
+    if (held && box.hidden === !!next) return;        // no rows moving under the pointer
+    popOffer = next;
     box.hidden = !popOffer;
     if (!popOffer) return;
     var q = m.q, left = o.expiresAt - t;
@@ -512,6 +533,8 @@ var UI = (function () {
       var evNote = o.event ? o.event.e.kind.name + ', ' + evPct(o.event) : '';
       put(r.p.note, rival ? 'A rival wants it' : [evNote, m === best ? 'Best earner' + (usual >= 1.15 ? ', ' + (usual >= 2 ? (usual >= 10 ? Math.round(usual) : usual.toFixed(1)) + ' times' : Math.round((usual - 1) * 100) + '% above') + ' your usual' : usual && usual <= 0.85 ? ', but under your usual' : '') : o.urgent ? 'Rush, pays 45% more' : '', fresh ? 'New place for you' : ''].filter(Boolean).join('. '));
       r.p.note.className = o.event && !rival ? (o.event.fx > 0 ? 'up' : 'down') : '';
+      var lands = q && q.toward !== null && o.B.code === S.home ? 'lands' : '';
+      put(r.p.home, homeText(o, q)); r.p.home.className = lands;
       put(r.p.ferry, m.why || (!q.free ? q.ac.id + ' leaves in ' + wait(q.ready) + (q.ferry ? ', first ' + Prefs.dist(q.ferry) + ' empty from ' + q.at.city : '')
         : q.ferry ? q.ac.id + ' flies ' + Prefs.dist(q.ferry) + ' empty from ' + q.at.city + ' first'
         : S.fleet.length > 1 ? q.ac.id + ' is at this airport' : ''));
@@ -520,6 +543,7 @@ var UI = (function () {
           : m === best ? 'Best earner' : fresh ? 'New place' : o.urgent ? 'Rush, +45%' : ''); put(r.p.dist, Prefs.dist(o.dist)); put(r.p.left, wait(left));
         put(r.p.first, q && q.ferry ? Prefs.dist(q.ferry) + ' empty' : '');
         r.p.first.title = q && q.ferry ? r.p.ferry.textContent : '';
+        put(r.p.back, homeText(o, q, true)); r.p.back.className = lands; r.p.back.title = homeText(o, q);
         put(r.p.time, q ? wait(q.dur) : ''); put(r.p.rate, q ? money(q.net / (q.dur / Sim.TIME_SCALE / 60000)) : '');
         put(r.p.ac, q ? q.ac.id : ''); put(r.p.when, !q ? m.why : q.free ? 'Ready' : 'In ' + wait(q.ready));
       }
@@ -537,7 +561,7 @@ var UI = (function () {
       var r = rows[id], o = goneN[id];
       if (o && !r.gone && o.state === 'gone') {
         r.gone = now; r.el.className = 'job gone'; r.btn.hidden = true;
-        put(r.p.ferry, 'Taken by ' + o.rival); put(r.p.note, '');
+        put(r.p.ferry, 'Taken by ' + o.rival); put(r.p.note, ''); put(r.p.home, ''); if (r.p.back) { put(r.p.back, ''); r.p.back.title = ''; }
       }
       if (r.gone && now - r.gone < 2400) return;
       if (held && !here[id] && r.el.matches(':hover')) return;

@@ -129,6 +129,7 @@ supabase/migrations/
   0020_events.sql          the event calendar (every entry still a draft)
   0021_popups.sql          pop-up events, the server side of the generator
   0022_signed_in_only_again.sql    what 0015 does, once more, for everything added since
+  0024_counted_payload.sql         jobs are a number of passengers or kilos, paid for what you lift
 ```
 
 ## The three things worth stealing

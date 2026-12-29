@@ -365,7 +365,21 @@ var UI = (function () {
     var one = only && Sim.findAc(S, only);
     return one ? [one] : S.fleet;
   }
-  var WHY = { late: 'Closes before your aircraft is ready', range: 'Needs an aircraft with more range', shed: 'Needs a cargo shed at level 2', hold: 'Needs an aircraft that carries freight', seats: 'Needs an aircraft with seats', grounded: 'Your aircraft needs a service first' };
+  var WHY = { late: 'Closes before your aircraft is ready', range: 'Needs an aircraft with more range', shed: 'Needs a cargo shed at level 2', hold: 'Needs an aircraft that carries freight', seats: 'Needs an aircraft with seats', grounded: 'Your aircraft needs a service first',
+              part: 'Needs an aircraft that can lift at least a quarter of this load' };
+
+  /* How much a job is, in its own unit: kilograms of freight, or people.
+     Distinct from carries() further down, which describes an aircraft. */
+  function payloadShort(o, n) {
+    if (n == null) n = o.units;
+    if (!n) return o.cargo ? 'Freight' : 'Passengers';
+    return o.cargo ? num(n) + ' kg' : num(n);
+  }
+  function payload(o, n) {
+    if (n == null) n = o.units;
+    if (!n) return o.cargo ? 'freight' : 'passengers';
+    return o.cargo ? num(n) + ' kg of freight' : num(n) + (n === 1 ? ' passenger' : ' passengers');
+  }
 
   /* Match each job with the aircraft that would do it best: a free one that
      earns most from where it stands, else the one that is free soonest. */
@@ -388,9 +402,11 @@ var UI = (function () {
     time: function (m) { return m.q.dur; },
     /* only in the large list, by its column heads */
     from: function (m) { return m.o.A.city; }, to: function (m) { return m.o.B.city; }, dist: function (m) { return m.o.dist; },
-    ready: function (m) { return m.q.ready; }, close: function (m) { return Sim.closesAt(m.o.id); }
+    ready: function (m) { return m.q.ready; }, close: function (m) { return Sim.closesAt(m.o.id); },
+    /* how much of the chosen aircraft's hold or cabin this job would use */
+    fill: function (m) { var h = Sim.holdOf(m.q.ty, m.o.cargo); return -(h ? m.q.carried / h : 0); }
   };
-  var SHORT = ['rate', 'net', 'near', 'time'], DOWN = { rate: 1, net: 1 };          // best first means high to low
+  var SHORT = ['rate', 'net', 'near', 'time', 'fill'], DOWN = { rate: 1, net: 1, fill: 1 };          // best first means high to low
   function table() { return prefs.wide && window.innerWidth > 860; }
   function order(a, b) {
     var f = SORT[prefs.sort], x = f(a), y = f(b), d = typeof x === 'string' ? x.localeCompare(y) : x - y, big = table();
@@ -417,7 +433,7 @@ var UI = (function () {
     all('#jobKind button', function (x) { x.setAttribute('aria-pressed', x.getAttribute('data-kind') === kind); });
     all('#jobHeads button', function (x) {
       var k = x.getAttribute('data-sort'), me = k === prefs.sort;
-      x.className = (k === 'rate' ? 'c-rate ' : '') + (me ? (!!DOWN[k] === !!prefs.flip ? 'up' : 'down') : '');
+      x.className = (k === 'rate' ? 'c-rate ' : k === 'fill' ? 'c-kind ' : '') + (me ? (!!DOWN[k] === !!prefs.flip ? 'up' : 'down') : '');
       x.setAttribute('aria-pressed', me);
     });
   }
@@ -432,7 +448,7 @@ var UI = (function () {
       '<div class="pay"><b data-p="net"></b><button class="btn fly" data-fly></button></div>' +
       '<button class="cells" data-see><span><i class="sign">' + o.A.code + '</i><b>' + esc(o.A.city) + '</b><small data-p="first"></small></span>' +
         '<span><i class="sign to">' + o.B.code + '</i><b>' + esc(o.B.city) + '</b><small data-p="tag"></small></span>' +
-        '<span data-p="dist"></span><span class="c-kind">' + (o.cargo ? 'Freight' : 'Passengers') + '</span><span data-p="time"></span>' +
+        '<span data-p="dist"></span><span class="c-kind"><b>' + payloadShort(o) + '</b><small>' + (o.cargo ? 'Freight' : 'Passengers') + '</small></span><span data-p="time"></span>' +
         '<span><b data-p="ac"></b><small data-p="when"></small></span><span data-p="left"></span><span class="c-rate" data-p="rate"></span></button>' +
       '<p class="facts"><span data-p="facts"></span> <em data-p="note"></em></p>' +
       '<p class="ferry" data-p="ferry"></p><div class="fuse"><i data-p="fuse"></i></div>';
@@ -464,12 +480,13 @@ var UI = (function () {
       r.el.className = 'job' + (o.id === lit ? ' lit' : '') + (m.why ? ' no' : '') + (rival || left < 30000 * Sim.TIME_SCALE ? ' soon' : '');
       put(r.p.net, q ? (q.net > 0 ? '+' : '') + money(q.net) : '');
       r.p.net.className = q && q.net <= 0 ? 'bad' : '';
-      put(r.p.facts, Prefs.dist(o.dist) + ', ' + (o.cargo ? 'freight' : 'passengers') + (q ? ', ' + wait(q.dur) : ''));
+      put(r.p.facts, Prefs.dist(o.dist) + ', ' + payload(o) + (q ? ', ' + wait(q.dur) : ''));
       var fresh = Stamps.ready() && !Stamps.been(o.B.code), usual = m === best ? Pace.ratio(S, q.net, q.dur) : 0;
       var evNote = o.event ? o.event.e.kind.name + ', ' + evPct(o.event) : '';
       put(r.p.note, rival ? 'A rival wants it' : [evNote, m === best ? 'Best earner' + (usual >= 1.15 ? ', ' + (usual >= 2 ? (usual >= 10 ? Math.round(usual) : usual.toFixed(1)) + ' times' : Math.round((usual - 1) * 100) + '% above') + ' your usual' : usual && usual <= 0.85 ? ', but under your usual' : '') : o.urgent ? 'Rush, pays 45% more' : '', fresh ? 'New place for you' : ''].filter(Boolean).join('. '));
       r.p.note.className = o.event && !rival ? (o.event.fx > 0 ? 'up' : 'down') : '';
-      put(r.p.ferry, m.why || (!q.free ? q.ac.id + ' leaves in ' + wait(q.ready) + (q.ferry ? ', first ' + Prefs.dist(q.ferry) + ' empty from ' + q.at.city : '')
+      var part = q && q.share < 1 ? q.ac.id + ' takes ' + payload(o, q.carried) + ' of it, and is paid for that. ' : '';
+      put(r.p.ferry, m.why || part + (!q.free ? q.ac.id + ' leaves in ' + wait(q.ready) + (q.ferry ? ', first ' + Prefs.dist(q.ferry) + ' empty from ' + q.at.city : '')
         : q.ferry ? q.ac.id + ' flies ' + Prefs.dist(q.ferry) + ' empty from ' + q.at.city + ' first'
         : S.fleet.length > 1 ? q.ac.id + ' is at this airport' : ''));
       if (table()) {

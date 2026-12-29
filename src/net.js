@@ -321,7 +321,7 @@ var Store = (function () {
             return {
               id: r.offer_id,
               A: A, B: B,
-              dist: r.dist_km, cargo: r.cargo, want: AC_BY_ID[r.want_type],
+              dist: r.dist_km, cargo: r.cargo, want: AC_BY_ID[r.want_type], units: r.units,
               /* The server does not send what is going on around the job:
                  events are a pure function of the clock and the two
                  airports, so this side works out the same answer. */

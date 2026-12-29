@@ -96,6 +96,12 @@ var Store = (function () {
   };
 
   /* =================== SUPABASE =================== */
+  /* When this browser last heard from the server about an airline. The
+     welcome-back card needs to know how long you were gone. */
+  function seenKey(id) { return 'aerovia.seen.' + id; }
+  function lastSeen(id) { try { return +localStorage.getItem(seenKey(id)) || 0; } catch (e) { return 0; } }
+  function markSeen(id) { try { localStorage.setItem(seenKey(id), Date.now()); } catch (e) { /* private window */ } }
+
   function rpc(fn, args) {
     return sb.rpc(fn, args || {}).then(function (r) {
       if (r.error) throw new Error(cleanError(r.error.message));
@@ -283,6 +289,8 @@ var Store = (function () {
           return rpc('aerovia_state').then(function (j) {
             if (!j || !j.airline) return null;
             S = shapeFromServer(j);
+            var was = lastSeen(S.airlineId);              // in game time, as a local save has it
+            if (was) S.seenAt = Sim.now() - (Date.now() - was) * Sim.TIME_SCALE;
             return S;
           });
         });
@@ -291,6 +299,7 @@ var Store = (function () {
       return rpc('aerovia_settle').then(function (res) {
         return rpc('aerovia_state').then(function (j) {
           var kept = S && S.kept, broken = S && S.broken;
+          var stars = Sim.crewWas(S || {});        // to see who the server has promoted
           S = Object.assign(S || {}, shapeFromServer(j));
           /* one line for the flights you planned and one for those your schedulers
              planned; the server tells the money for both together */
@@ -305,6 +314,8 @@ var Store = (function () {
             ev.push({ kind: 'contract', text: l.text, amount: l.amount, by: 'you', at: Date.now() });
           });
           if (S.broken > broken) ev.push({ kind: 'missed', text: 'You missed the deadline of a contract', amount: 0, by: 'you', at: Date.now() });
+          ev = ev.concat(Sim.crewRisen(S, stars, Date.now()));
+          markSeen(S.airlineId);
           return ev;
         });
       });

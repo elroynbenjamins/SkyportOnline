@@ -3,7 +3,10 @@
 --
 -- Adds the bus and coach station beside the train station, and makes the
 -- two of them share one capped bonus instead of stacking without limit.
--- Run it after 0016. Safe to run twice. Prices, gates and effects mirror
+-- Run it after 0016. Safe to run twice. If a later file has been run,
+-- run every later one again afterwards, in order: they replace functions that
+-- this one defines.
+-- Prices, gates and effects mirror
 -- LOT_BUILDINGS, SURFACE_CAP and SURFACE_LOTS in src/data.js;
 -- check-parity.mjs compares every one.
 -- =====================================================================

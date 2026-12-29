@@ -47,7 +47,11 @@ var Pace = (function () {
     if (id === 'cargo') { var c = [0, .05, .11, .18, .26]; return t.freightPay * step(c) / (1 + (lv ? c[lv - 1] : 0)); }
     if (id === 'solar') return t.fees * step(l.fx);
     if (id === 'mail') return t.seats * step(l.fx);
-    if (id === 'rail') return (t.seatPay - t.seats * Sim.lotFx(S, 'mail')) / (1 + Sim.lotFx(S, 'rail') + Sim.lotFx(S, 'shops')) * step(l.fx);
+    if (id === 'bus' || id === 'rail') {          // the two share a cap, so only what gets under it counts
+      var now = Sim.surfaceFx(S), raw = Sim.SURFACE_LOTS.reduce(function (n, k) { return n + Sim.lotFx(S, k); }, 0);
+      var more = Math.min(Sim.SURFACE_CAP, raw + step(l.fx)) - now;
+      return (t.seatPay - t.seats * Sim.lotFx(S, 'mail')) / (1 + now + Sim.lotFx(S, 'shops')) * more;
+    }
     return 0;
   }
   function span(hours) {

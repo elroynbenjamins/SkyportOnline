@@ -50,7 +50,7 @@ var Crew = (function () {
 
   function seats(S, c) {
     var here = c.ac || '';
-    return '<label class="pick"><span class="vh">Aircraft for ' + ui.esc(c.name) + '</span><select data-seat="' + c.id + '"' +
+    return '<label class="pick"><span class="vh">Aircraft for ' + ui.esc(c.name) + '</span><select data-seat="' + ui.esc(c.id) + '"' +
       (c.until || (c.ac && Sim.crewBusy(S, c.ac)) ? ' disabled' : '') + '>' +
       '<option value=""' + (here ? '' : ' selected') + '>No aircraft</option>' +
       S.fleet.map(function (a) {
@@ -68,7 +68,7 @@ var Crew = (function () {
       var why = done ? 'Taken' : st < k.star ? 'From ' + Sim.crewRank(c.role, k.star).toLowerCase()
         : S.cash < k.cost ? 'Need ' + ui.money(k.cost - S.cash) + ' more'
         : c.ac && Sim.crewBusy(S, c.ac) ? c.ac + ' is flying' : '';
-      return '<button class="course' + (done ? ' done' : '') + '" data-train="' + c.id + '" data-course="' + k.id + '"' +
+      return '<button class="course' + (done ? ' done' : '') + '" data-train="' + ui.esc(c.id) + '" data-course="' + k.id + '"' +
         (why ? ' disabled' : '') + '><b>' + Sim.courseName(k, c.role) + '</b><small>' + k.hours + ' h, ' + ui.money(k.cost) +
         '</small><small>' + (why || '+' + k.xp + ' experience') + '</small></button>';
     }).join('') + '</div>';
@@ -91,7 +91,7 @@ var Crew = (function () {
       '<div class="who"><h3>' + ui.esc(c.name) + '</h3><p>' + title(c) + '</p>' + stars(Sim.crewStars(c.xp)) + bar(c) + '</div>' +
       '<div class="duty"><p class="state">' + ui.esc(where(S, c)) + '</p>' +
         (c.role === 'mech' ? '' : seats(S, c)) + courses(S, c) + more(S, c) +
-        '<button class="give" data-let="' + c.id + '">Let ' + ui.esc(c.name.split(' ')[0]) + ' go</button></div></article>';
+        '<button class="give" data-let="' + ui.esc(c.id) + '">Let ' + ui.esc(c.name.split(' ')[0]) + ' go</button></div></article>';
   }
 
   /* Aircraft with an empty seat, so the roster says what is missing. */
@@ -130,7 +130,7 @@ var Crew = (function () {
         '<div class="who"><h3>' + ui.esc(c.name) + '</h3><p>' + title(c) + '</p>' + stars(Sim.crewStars(c.xp)) +
         '<small>From ' + ui.esc(Sim.crewFrom(c)) + '. ' + ui.esc(Sim.crewPast(c)) + '</small></div>' +
         '<div class="duty">' + (full ? '<p class="state">' + ui.esc(Sim.crewFull(S, c.role)) + '</p>'
-          : '<p class="state">No fee, no salary. They join today.</p><button class="btn" data-hire="' + c.id + '">Take them on</button>') +
+          : '<p class="state">No fee, no salary. They join today.</p><button class="btn" data-hire="' + ui.esc(c.id) + '">Take them on</button>') +
         '</div></article>';
     }).join('') + '</div>';
     if (!board.length) h += '<p class="dim">You took all six on. More arrive in ' + left(ends) + '.</p>';

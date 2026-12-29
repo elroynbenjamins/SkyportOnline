@@ -2266,9 +2266,11 @@ drop policy if exists lots_own on aerovia.lots;
 create policy lots_own on aerovia.lots
   for select to authenticated using (airline_id = aerovia.my_airline());
 
+-- Every ledger_kind_check lists all the kinds there are, later ones too, so
+-- that running this file again does not trip over rows already written.
 alter table aerovia.ledger drop constraint if exists ledger_kind_check;
 alter table aerovia.ledger add constraint ledger_kind_check
-  check (kind in ('flight','purchase','upgrade','grant','lot','rent','refund'));
+  check (kind in ('flight','purchase','upgrade','grant','lot','rent','refund','contract','service','sale','crew','focus'));
 
 -- ---------- prices (cents), levels needed, effects ----------
 create or replace function aerovia.land_cost(p_n int) returns bigint
@@ -2652,9 +2654,11 @@ drop policy if exists reputation_own on aerovia.reputation;
 create policy reputation_own on aerovia.reputation for select to authenticated using (airline_id = aerovia.my_airline());
 
 alter table aerovia.flights add column if not exists contract_id text;
+-- Every ledger_kind_check lists all the kinds there are, later ones too, so
+-- that running this file again does not trip over rows already written.
 alter table aerovia.ledger drop constraint if exists ledger_kind_check;
 alter table aerovia.ledger add constraint ledger_kind_check
-  check (kind in ('flight','purchase','upgrade','grant','lot','rent','refund','contract'));
+  check (kind in ('flight','purchase','upgrade','grant','lot','rent','refund','contract','service','sale','crew','focus'));
 
 -- ---------- tiers and clients ----------
 create or replace function aerovia.contract_gate() returns int language sql immutable parallel safe as $$ select 4 $$;
@@ -3345,7 +3349,9 @@ create or replace view public.aerovia_live_traffic as select * from aerovia.live
 -- =====================================================================
 -- 0014_condition.sql — aircraft wear, want looking after, and can be sold.
 --
--- Run it after 0013. Safe to run twice, and with flights in the air. Every
+-- Run it after 0013. Safe to run twice, and with flights in the air. If a later file has been run,
+-- run every later one again afterwards, in order: they replace functions that
+-- this one defines. Every
 -- aircraft there is today starts at 100%.
 --
 -- Wear and the extra fuel hang on the flights table itself, so every way of
@@ -3361,9 +3367,11 @@ alter table aerovia.aircraft add column if not exists sold_at timestamptz;      
 alter table aerovia.aircraft add column if not exists used_id text;             -- the offer it was bought from
 create unique index if not exists aircraft_used_key on aerovia.aircraft (airline_id, used_id);
 
+-- Every ledger_kind_check lists all the kinds there are, later ones too, so
+-- that running this file again does not trip over rows already written.
 alter table aerovia.ledger drop constraint if exists ledger_kind_check;
 alter table aerovia.ledger add constraint ledger_kind_check
-  check (kind in ('flight','purchase','upgrade','grant','lot','rent','refund','contract','service','sale'));
+  check (kind in ('flight','purchase','upgrade','grant','lot','rent','refund','contract','service','sale','crew','focus'));
 
 -- ---------- the numbers ----------
 create or replace function aerovia.used_gate() returns int language sql immutable parallel safe as $$ select 3 $$;
@@ -3704,7 +3712,9 @@ alter default privileges in schema aerovia revoke execute on functions from anon
 -- =====================================================================
 -- 0016_schedulers.sql — the Office does what it says, online as well.
 --
--- Run it after 0015. Safe to run twice, and with flights in the air.
+-- Run it after 0015. Safe to run twice, and with flights in the air. If a later file has been run,
+-- run every later one again afterwards, in order: they replace functions that
+-- this one defines.
 --
 -- Until now the server knew how many scheduler seats an Office has and
 -- counted landings flown by a scheduler, but nothing ever booked such a
@@ -3962,7 +3972,10 @@ revoke execute on function aerovia.sched_pick(uuid, text, numeric, text, bigint,
 --
 -- Adds the bus and coach station beside the train station, and makes the
 -- two of them share one capped bonus instead of stacking without limit.
--- Run it after 0016. Safe to run twice. Prices, gates and effects mirror
+-- Run it after 0016. Safe to run twice. If a later file has been run,
+-- run every later one again afterwards, in order: they replace functions that
+-- this one defines.
+-- Prices, gates and effects mirror
 -- LOT_BUILDINGS, SURFACE_CAP and SURFACE_LOTS in src/data.js;
 -- check-parity.mjs compares every one.
 -- =====================================================================
@@ -4041,7 +4054,10 @@ create or replace function aerovia.lot_pay(p_pay bigint, p_airline uuid, p_cargo
 -- =====================================================================
 -- 0018_personnel.sql — pilots, cabin crew and mechanics.
 --
--- Run it after 0017. Safe to run twice. Mirrors CREW_* in src/data.js and
+-- Run it after 0017. Safe to run twice. If a later file has been run,
+-- run every later one again afterwards, in order: they replace functions that
+-- this one defines.
+-- Mirrors CREW_* in src/data.js and
 -- the personnel section of src/sim.js; check-parity.mjs compares the two
 -- so the six people the page offers are the six this file hires.
 --
@@ -4076,9 +4092,11 @@ drop policy if exists crew_own on aerovia.crew;
 create policy crew_own on aerovia.crew for select to authenticated using (airline_id = aerovia.my_airline());
 
 alter table aerovia.crew add column if not exists courses_done text[] not null default '{}';
+-- Every ledger_kind_check lists all the kinds there are, later ones too, so
+-- that running this file again does not trip over rows already written.
 alter table aerovia.ledger drop constraint if exists ledger_kind_check;
 alter table aerovia.ledger add constraint ledger_kind_check
-  check (kind in ('flight','purchase','upgrade','grant','lot','rent','refund','contract','service','sale','crew'));
+  check (kind in ('flight','purchase','upgrade','grant','lot','rent','refund','contract','service','sale','crew','focus'));
 
 -- ---------- the numbers, mirrored from src/data.js ----------
 create or replace function aerovia.crew_gate() returns int language sql immutable parallel safe as $$ select 3 $$;
@@ -4280,10 +4298,15 @@ begin
 end $$;
 revoke execute on function aerovia.staff_up(uuid) from public, anon, authenticated;
 
+-- Only for airlines that have never had anybody: running this again must not
+-- hand out free people for aircraft bought since.
 do $$
 declare a record;
 begin
-  for a in select id from aerovia.airlines loop perform aerovia.staff_up(a.id); end loop;
+  for a in select id from aerovia.airlines x
+            where not exists (select 1 from aerovia.crew k where k.airline_id = x.id) loop
+    perform aerovia.staff_up(a.id);
+  end loop;
 end $$;
 
 -- A newly founded airline gets a crew for its first aircraft the same way.
@@ -4707,7 +4730,7 @@ $$;
 
 -- A training airline learns faster from the same flight.
 create or replace function aerovia.flight_xp(p_dist int, p_airline uuid) returns int
-language sql stable parallel safe as $$
+language sql stable parallel safe set search_path = aerovia, public as $$
   select round(greatest(12, round(p_dist / 3.0))
                * (1 + aerovia.lot_fx(p_airline, 'school'))
                * (1 + aerovia.focus_fx(p_airline, 'xp')))::int

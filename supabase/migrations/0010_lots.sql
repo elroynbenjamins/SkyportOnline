@@ -21,9 +21,11 @@ drop policy if exists lots_own on aerovia.lots;
 create policy lots_own on aerovia.lots
   for select to authenticated using (airline_id = aerovia.my_airline());
 
+-- Every ledger_kind_check lists all the kinds there are, later ones too, so
+-- that running this file again does not trip over rows already written.
 alter table aerovia.ledger drop constraint if exists ledger_kind_check;
 alter table aerovia.ledger add constraint ledger_kind_check
-  check (kind in ('flight','purchase','upgrade','grant','lot','rent','refund'));
+  check (kind in ('flight','purchase','upgrade','grant','lot','rent','refund','contract','service','sale','crew','focus'));
 
 -- ---------- prices (cents), levels needed, effects ----------
 create or replace function aerovia.land_cost(p_n int) returns bigint

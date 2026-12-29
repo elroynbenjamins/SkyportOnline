@@ -91,4 +91,34 @@ assert.ok(!groups.some(g => g.rows.some(r => !r.value)), 'nothing worth nothing 
 assert.ok(groups.every(g => g.rows.length), 'no empty groups');
 assert.equal(Sim.bonuses(Sim.freshSave('Bare','AMS')).length, 1);                  // a new airline: only its turnaround
 
-console.log('PASS: ordered guide, real dispatch and settlement, pause/reload, replay, airline isolation, the capped surface-access bonus and the effective-bonus breakdown.');
+/* A backup of your own airline must come back, after anything the game does. */
+for (const name of ['settings', 'levels']) vm.runInContext(fs.readFileSync(path.join(root, 'src', name+'.js'), 'utf8'), ctx);
+const read = vm.runInContext('Settings.readBackup', ctx), mine = Sim.freshSave('Backup Air','AMS');
+mine.xp = Sim.xpForLevel(8); mine.cash = 1e7;
+assert.equal(Sim.train(mine, mine.crew[0].id, 'refresh'), null);
+assert.equal(Sim.setFocus(mine, 'regional'), null); assert.equal(Sim.setFocus(mine, 'academy'), null);   // the second one is paid for
+assert.ok(['crew', 'focus'].every(k => mine.book.some(e => e.kind === k)));
+assert.equal(Sim.hire(mine, Sim.crewBoard(mine).filter(c => c.role === 'mech')[0].id), null);
+assert.ok(read(JSON.stringify(mine)));
+for (const spoil of [s => { s.crew[0].id = '"><img>'; }, s => { s.crew[0].role = 'constructor'; }, s => { s.crew[0].course = 'nothing'; },
+                     s => { s.hired = ['x']; }, s => { s.nextCrew = 'x'; }, s => { s.focus = 'toString'; }, s => { s.focusAt = 'x'; }]) {
+  const bad = JSON.parse(JSON.stringify(mine)); spoil(bad);
+  assert.throws(() => read(JSON.stringify(bad)));
+}
+/* In field.js a second function of the same name silently replaces the first. */
+const names = fs.readFileSync(path.join(root, 'src', 'field.js'), 'utf8').match(/^  function \w+/gm);
+assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), []);
+/* Running a migration again must not refuse rows a later one allows, and
+   ALL_IN_ONE has to say the same as the files it is made from. */
+const dir = path.join(root, 'supabase', 'migrations'), kindList = /check \(kind in \([^)]*'flight'[^)]*\)\)/g;
+const all = fs.readFileSync(path.join(root, 'supabase', 'ALL_IN_ONE.sql'), 'utf8').replace(/\r/g, '');
+const lists = [];
+for (const file of fs.readdirSync(dir).sort()) {
+  const text = fs.readFileSync(path.join(dir, file), 'utf8').replace(/\r/g, '');
+  if (!file.startsWith('0007')) assert.ok(all.includes(text.trim()), file + ' differs from ALL_IN_ONE.sql');   // 0007 only repairs old databases
+  if (text.includes('add constraint ledger_kind_check')) lists.push(...text.match(kindList));
+}
+assert.ok(lists.length > 1);
+assert.equal(new Set(lists).size, 1, 'every ledger_kind_check lists the same kinds');
+
+console.log('PASS: backups, one of each field function, ledger kinds, ordered guide, real dispatch and settlement, pause/reload, replay, airline isolation, the capped surface-access bonus and the effective-bonus breakdown.');

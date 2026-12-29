@@ -352,7 +352,7 @@ ul.fx li.up{color:var(--up)} ul.fx li.down{color:var(--down)}
 .visa li span{grid-row:2; font-size:13.5px; color:var(--ink-2)} .visa .quiet{grid-row:1 / 3; grid-column:2; padding:7px 14px; font-size:14px; background:var(--soft)}
 
 /* ---- a new level ---- */
-[data-mode=accounts] .levelup,[data-mode=contracts] .levelup{left:auto; right:var(--edge)}
+[data-mode=accounts] .levelup,[data-mode=contracts] .levelup,[data-mode=crew] .levelup{left:auto; right:var(--edge)}
 .rank-up{display:flex; align-items:center; gap:13px; padding-right:36px} .rank-up b{flex:none; display:grid; place-items:center; width:48px; height:48px; border-radius:99px; background:var(--livery,var(--own)); color:#fff; font-size:21px; font-weight:800; animation:pop .5s var(--ease)}
 @keyframes pop{from{transform:scale(.4)}}
 

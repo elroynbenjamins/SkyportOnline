@@ -49,7 +49,14 @@ const EVENT_MIN_DAYS = 5, EVENT_MAX_DAYS = 14, EVENT_MAX_OVERLAP = 2;
    POPUP_PREMIUM is the hard ceiling from the design: a pop-up may pay at
    most this much more than the ordinary job it sits beside. A good
    pop-up is a nice afternoon, not a strategy. */
-const POPUP_ENABLED = false;                       // stage flag: E1 is not live yet
+/* Stage flags. Online is dark until the accept path exists server side:
+   booking a pop-up has to run the same range, turnaround, funds and
+   stand checks as an ordinary accept, and those live in
+   aerovia.accept_slot(). Local play has no server to disagree with, so
+   it gets them now — which is also how the design gets played before it
+   is committed to in the shared world. */
+const POPUP_ENABLED = false;                       // everywhere, including online
+const POPUP_LOCAL = true;                          // single-player only
 const POPUP_WINDOW_MS = 12 * 60 * 60000;           // 12 game-hours = 12 real minutes
 const POPUP_LIFE_MS = 6 * 60 * 60000;              // how long one stays open
 const POPUP_CHANCE = 0.55;                         // windows that hold anything at all
@@ -214,7 +221,7 @@ var Events = (function () {
   return {
     VERSION: EVENT_CALENDAR_VERSION,
     POPUP: {
-      enabled: POPUP_ENABLED, windowMs: POPUP_WINDOW_MS, lifeMs: POPUP_LIFE_MS,
+      enabled: POPUP_ENABLED, local: POPUP_LOCAL, windowMs: POPUP_WINDOW_MS, lifeMs: POPUP_LIFE_MS,
       chance: POPUP_CHANCE, premium: POPUP_PREMIUM, premiumMin: POPUP_PREMIUM_MIN,
       kinds: POPUP_KINDS, kindById: KIND_BY_ID
     },

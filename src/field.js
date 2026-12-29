@@ -613,8 +613,8 @@ var Field = (function () {
       m.box(-3.4, -0.9, 0, -1.8, 0.9, 0.5, C.dark); m.box(1.2, -0.9, 0, 2.8, 0.9, 0.5, C.dark);
     });
   }
-  function busMesh(col) {
-    return prop('bus' + col, function (m) {
+  function roadBusMesh(col) {
+    return prop('roadbus' + col, function (m) {
       bus(m, 0, 0, 0, col);
       m.box(5, -0.9, 0.9, 5.06, 0.9, 1.2, 0xfff1c9, null, 2); m.box(-5.06, -0.9, 0.9, -5, 0.9, 1.2, 0xff4433, null, 2);
     });
@@ -641,7 +641,7 @@ var Field = (function () {
       if (l.b === 'bus') for (var q = 0; q < l.lv + 1; q++) {              // services running the airport road
         var bw = q % 2 ? 1 : -1, bv = 7 + (q % 2) * 1.5;
         var bx = (((q * 2 * X / (l.lv + 1) + R(q, 911) * 7 + sec * bv) % (2 * X)) - X) * bw;
-        add(busMesh([C.brand, C.blue, C.red, C.orange][q % 4]), bx, bw > 0 ? 72.2 : 76.8, 0.06, bw > 0 ? 0 : Math.PI, edge(bx));
+        add(roadBusMesh([C.brand, C.blue, C.red, C.orange][q % 4]), bx, bw > 0 ? 72.2 : 76.8, 0.06, bw > 0 ? 0 : Math.PI, edge(bx));
       }
       if (l.b === 'rail') for (var k = 0; k < (l.lv > 2 ? 2 : 1); k++) {
         /* in, a stop at the platform, and out again */

@@ -314,7 +314,7 @@ var UI = (function () {
     if (sel && sel.kind === 'mine' && S.flights.indexOf(sel.f) < 0) {       // landed, or refreshed from the server
       sel.f = S.flights.filter(function (f) { return f.id === sel.f.id; })[0]; if (!sel.f) sel = null;
     }
-    if (!sel || ['airport', 'contracts', 'accounts', 'settings'].indexOf(mode) >= 0) { box.hidden = true; return; }
+    if (!sel || ['airport', 'contracts', 'crew', 'accounts', 'settings'].indexOf(mode) >= 0) { box.hidden = true; return; }
     var X = '<button class="icon x" id="selX" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
     if (sel.kind === 'event') {
       var e = sel.e, over = e.to <= Sim.now();
@@ -368,7 +368,9 @@ var UI = (function () {
   var WHY = { late: 'Closes before your aircraft is ready', range: 'Needs an aircraft with more range', shed: 'Needs a cargo shed at level 2', hold: 'Needs an aircraft that carries freight', seats: 'Needs an aircraft with seats', grounded: 'Your aircraft needs a service first' };
 
   /* Match each job with the aircraft that would do it best: a free one that
-     earns most from where it stands, else the one that is free soonest. */
+     earns most from where it stands, else the one that is free soonest. Sorted
+     toward home, it is the one the job brings furthest back instead, or a plane
+     already at home would hide what the job does for one that is away. */
   function match(o, t) {
     var best = null, why = null;
     crew().forEach(function (a) {
@@ -377,24 +379,41 @@ var UI = (function () {
       var q = Sim.quote(S, o, a);
       q.free = Sim.isFree(S, a);
       q.ready = q.free ? 0 : Sim.readyAt(S, a) - t;
-      if (!best || (q.free && !best.free) || (q.free === best.free && (q.free ? q.net > best.net : q.ready < best.ready))) best = q;
+      var back = prefs.sort === 'home' && best ? wayBack(q) - wayBack(best) : 0;
+      if (!best || back > 0 || (!back && ((q.free && !best.free) || (q.free === best.free && (q.free ? q.net > best.net : q.ready < best.ready))))) best = q;
     });
     return best ? { o: o, q: best, why: '' } : why ? { o: o, q: null, why: WHY[why] } : null;
+  }
+  /* Worth changing aircraft for: only a flight that both brings one back and
+     earns. Otherwise the usual choice stands. */
+  function wayBack(q) { return q.toward > 0 && q.net > 0 ? q.toward : 0; }
+  function homeward(q) { return q.toward === null ? -1e9 : q.toward; }         // at home already: last
+  /* The words for it. The table has a column head to say "home", so is shorter. */
+  function homeText(o, q, short) {
+    if (!q || q.toward === null) return '';
+    if (o.B.code === S.home) return 'Lands at home';
+    if (!q.toward) return short ? 'No closer' : 'No closer to home';
+    return Prefs.dist(Math.abs(q.toward)) + (q.toward > 0 ? ' closer' : ' farther') + (short ? '' : q.toward > 0 ? ' to home' : ' from home');
   }
   var SORT = {
     rate: function (m) { return -m.q.net / m.q.dur; },
     net:  function (m) { return -m.q.net; },
     near: function (m) { return m.q.ferry * 1e5 + m.o.dist; },
     time: function (m) { return m.q.dur; },
+    home: function (m) { return -homeward(m.q); },
     /* only in the large list, by its column heads */
     from: function (m) { return m.o.A.city; }, to: function (m) { return m.o.B.city; }, dist: function (m) { return m.o.dist; },
     ready: function (m) { return m.q.ready; }, close: function (m) { return Sim.closesAt(m.o.id); }
   };
-  var SHORT = ['rate', 'net', 'near', 'time'], DOWN = { rate: 1, net: 1 };          // best first means high to low
+  var SHORT = ['rate', 'net', 'near', 'time', 'home'], DOWN = { rate: 1, net: 1, home: 1 };          // best first means high to low
   function table() { return prefs.wide && window.innerWidth > 860; }
   function order(a, b) {
     var f = SORT[prefs.sort], x = f(a), y = f(b), d = typeof x === 'string' ? x.localeCompare(y) : x - y, big = table();
-    return (big ? 0 : b.q.free - a.q.free) || (big && prefs.flip ? -d : d) || (a.o.id < b.o.id ? -1 : 1);
+    /* toward home: aircraft already there go last whichever way it is turned,
+       and jobs that bring one equally far back go by what they earn */
+    var home = prefs.sort === 'home';
+    return (home && (a.q.toward === null) - (b.q.toward === null)) || (big ? 0 : b.q.free - a.q.free) || (big && prefs.flip ? -d : d) ||
+      (home && SORT.rate(a) - SORT.rate(b)) || (a.o.id < b.o.id ? -1 : 1);
   }
   function wanted(o) {
     if (!jobWide()) return true;
@@ -431,18 +450,63 @@ var UI = (function () {
         '<span class="from">' + esc(o.A.city) + '</span><span class="dest">' + esc(o.B.city) + '</span></button>' +
       '<div class="pay"><b data-p="net"></b><button class="btn fly" data-fly></button></div>' +
       '<button class="cells" data-see><span><i class="sign">' + o.A.code + '</i><b>' + esc(o.A.city) + '</b><small data-p="first"></small></span>' +
-        '<span><i class="sign to">' + o.B.code + '</i><b>' + esc(o.B.city) + '</b><small data-p="tag"></small></span>' +
+        '<span><i class="sign to">' + o.B.code + '</i><b>' + esc(o.B.city) + '</b><small data-p="tag"></small><small data-p="back"></small></span>' +
         '<span data-p="dist"></span><span class="c-kind">' + (o.cargo ? 'Freight' : 'Passengers') + '</span><span data-p="time"></span>' +
         '<span><b data-p="ac"></b><small data-p="when"></small></span><span data-p="left"></span><span class="c-rate" data-p="rate"></span></button>' +
-      '<p class="facts"><span data-p="facts"></span> <em data-p="note"></em></p>' +
+      '<p class="facts"><span data-p="facts"></span> <em data-p="note"></em><span data-p="home"></span></p>' +
       '<p class="ferry" data-p="ferry"></p><div class="fuse"><i data-p="fuse"></i></div>';
     var r = { el: n, btn: n.querySelector('[data-fly]'), p: {}, gone: 0 };
     Array.prototype.forEach.call(n.querySelectorAll('[data-p]'), function (x) { r.p[x.getAttribute('data-p')] = x; });
     return r;
   }
 
+  /* ---- pop-up event ------------------------------------------------
+     One offer, above the board, never a dialog: it must not take a click
+     meant for a flight control. Saying no is a plain button and costs
+     nothing; letting it expire costs nothing either. */
+  var popOffer = null;
+  function renderPopup(t) {
+    var box = el('popup');
+    if (!box) return;
+    var o = Store.popup ? Store.popup() : null;
+    var m = o ? match(o, t) : null;
+    var next = m && m.q ? o : null;                   // only offer what can be flown
+    if (held && box.hidden === !!next) return;        // no rows moving under the pointer
+    popOffer = next;
+    box.hidden = !popOffer;
+    if (!popOffer) return;
+    var q = m.q, left = o.expiresAt - t;
+    put(el('popupKind'), o.title);
+    put(el('popupLeft'), 'Open for ' + wait(left));
+    put(el('popupWhere'), o.A.city + ' → ' + o.B.city);
+    put(el('popupBlurb'), o.blurb);
+    put(el('popupFacts'), Prefs.dist(o.dist) + ', ' + (o.cargo ? 'freight' : 'passengers') + ', ' + wait(q.dur) +
+      (q.usual > 0 && q.net > q.usual ? ' · ' + Math.round((q.net / q.usual - 1) * 100) + '% more profit than usual' : '') +
+      (q.ferry ? ' · ' + q.ac.id + ' flies ' + Prefs.dist(q.ferry) + ' empty from ' + q.at.city + ' first' : ' · ' + q.ac.id));
+    var net = el('popupNet');
+    put(net, (q.net > 0 ? '+' : '') + money(q.net));
+    net.className = q.net <= 0 ? 'bad' : '';
+    var fly = el('popupFly');
+    put(fly, q.free ? 'Take it' : 'Take it next');
+    fly.disabled = !!pendingFly[q.ac.id];
+    fly.setAttribute('aria-label', (q.free ? 'Take ' : 'Queue ') + o.A.city + ' to ' + o.B.city + ' with ' + q.ac.id);
+  }
+
+  function takePopup() {
+    var o = popOffer, t = Sim.now(), m = o && match(o, t);
+    if (!o || !m || !m.q) return;
+    pendingFly[m.q.ac.id] = 1;
+    Store.acceptPopup(o, m.q.ac.id).then(function () {
+      delete pendingFly[m.q.ac.id];
+      Prefs.play('sndFly');
+      if (prefs.msgFly) toast(m.q.ac.id + (m.q.free ? ' is off' : ' flies next') + ' to ' + o.B.city, 'good');
+      popOffer = null; renderAll();
+    }).catch(function (e) { delete pendingFly[m.q.ac.id]; toast(e.message, 'bad'); renderAll(); });
+  }
+
   function renderJobs() {
     var t = Sim.now(), now = Date.now(), here = {}, locked = [], live = [], goneN = {};
+    renderPopup(t);
     Store.board(prefs.radius).forEach(function (o) {
       if (o.state !== 'open') { goneN[o.id] = o; return; }
       if (!wanted(o)) return;
@@ -469,6 +533,8 @@ var UI = (function () {
       var evNote = o.event ? o.event.e.kind.name + ', ' + evPct(o.event) : '';
       put(r.p.note, rival ? 'A rival wants it' : [evNote, m === best ? 'Best earner' + (usual >= 1.15 ? ', ' + (usual >= 2 ? (usual >= 10 ? Math.round(usual) : usual.toFixed(1)) + ' times' : Math.round((usual - 1) * 100) + '% above') + ' your usual' : usual && usual <= 0.85 ? ', but under your usual' : '') : o.urgent ? 'Rush, pays 45% more' : '', fresh ? 'New place for you' : ''].filter(Boolean).join('. '));
       r.p.note.className = o.event && !rival ? (o.event.fx > 0 ? 'up' : 'down') : '';
+      var lands = q && q.toward !== null && o.B.code === S.home ? 'lands' : '';
+      put(r.p.home, homeText(o, q)); r.p.home.className = lands;
       put(r.p.ferry, m.why || (!q.free ? q.ac.id + ' leaves in ' + wait(q.ready) + (q.ferry ? ', first ' + Prefs.dist(q.ferry) + ' empty from ' + q.at.city : '')
         : q.ferry ? q.ac.id + ' flies ' + Prefs.dist(q.ferry) + ' empty from ' + q.at.city + ' first'
         : S.fleet.length > 1 ? q.ac.id + ' is at this airport' : ''));
@@ -477,6 +543,7 @@ var UI = (function () {
           : m === best ? 'Best earner' : fresh ? 'New place' : o.urgent ? 'Rush, +45%' : ''); put(r.p.dist, Prefs.dist(o.dist)); put(r.p.left, wait(left));
         put(r.p.first, q && q.ferry ? Prefs.dist(q.ferry) + ' empty' : '');
         r.p.first.title = q && q.ferry ? r.p.ferry.textContent : '';
+        put(r.p.back, homeText(o, q, true)); r.p.back.className = lands; r.p.back.title = homeText(o, q);
         put(r.p.time, q ? wait(q.dur) : ''); put(r.p.rate, q ? money(q.net / (q.dur / Sim.TIME_SCALE / 60000)) : '');
         put(r.p.ac, q ? q.ac.id : ''); put(r.p.when, !q ? m.why : q.free ? 'Ready' : 'In ' + wait(q.ready));
       }
@@ -494,7 +561,7 @@ var UI = (function () {
       var r = rows[id], o = goneN[id];
       if (o && !r.gone && o.state === 'gone') {
         r.gone = now; r.el.className = 'job gone'; r.btn.hidden = true;
-        put(r.p.ferry, 'Taken by ' + o.rival); put(r.p.note, '');
+        put(r.p.ferry, 'Taken by ' + o.rival); put(r.p.note, ''); put(r.p.home, ''); if (r.p.back) { put(r.p.back, ''); r.p.back.title = ''; }
       }
       if (r.gone && now - r.gone < 2400) return;
       if (held && !here[id] && r.el.matches(':hover')) return;
@@ -650,6 +717,12 @@ var UI = (function () {
     };
     el('jobWider').onclick = function () { if (this.dataset.sick) lookAfter(this.dataset.sick); else setRadius(RADII[RADII.indexOf(prefs.radius) + 1]); };
     el('jobLocked').onclick = function () { showLocked = !showLocked; renderJobs(); };
+    el('popupFly').onclick = takePopup;
+    el('popupNo').onclick = function () {
+      if (!popOffer || !Store.declinePopup) return;
+      var o = popOffer; popOffer = null; el('popup').hidden = true;
+      Store.declinePopup(o).then(function () { renderJobs(); });
+    };
     var box = el('jobList');
     box.addEventListener('click', function (e) {
       var n = e.target.closest('.job'), b = e.target.closest('[data-fly]'); if (!n) return;
@@ -1068,7 +1141,7 @@ var UI = (function () {
   function begin() {
     return Store.init().then(function (state) {
       S = state;
-      var gap = Store.mode === 'local' ? Sim.now() - (S.seenAt || Sim.now()) : 0;
+      var gap = Sim.now() - (S.seenAt || Sim.now());
       return Store.settle().then(function (events) { startUp(gap, events); });
     });
   }
@@ -1101,7 +1174,7 @@ var UI = (function () {
     });
     Care.wire(el('levelup'), tools, get);
     Levels.wire(el('levelup'), tools, function (to) {
-      if (/^care:/.test(to)) lookAfter(to.slice(5)); else if (to === 'shop' || to === 'used') { shop = to === 'used' ? to : 'new'; setMode('fleet'); } else if (to === 'contracts') setMode('contracts'); else { setMode('airport'); pickBld(to); }
+      if (/^care:/.test(to)) lookAfter(to.slice(5)); else if (to === 'shop' || to === 'used') { shop = to === 'used' ? to : 'new'; setMode('fleet'); } else if (to === 'contracts' || to === 'crew') setMode(to); else { setMode('airport'); pickBld(to); }
     });
     Stamps.init(tools, get);
     Contracts.wire(el('conBody'), tools, get, renderAll);
@@ -1138,13 +1211,14 @@ var UI = (function () {
       var f = S.flights.filter(function (x) { return x.id === b.getAttribute('data-f'); })[0]; if (f) { if (f.departAt > Sim.now()) setMode('fleet'); else showFlight(f); }
     };
     el('cuClose').onclick = function () { el('catchup').hidden = true; };
+    el('wnClose').onclick = function () { el('whatsnew').hidden = true; };
     document.addEventListener('pointerdown', function (e) {                  // menus close when you look away
       all('details.pop[open]', function (d) { if (!d.contains(e.target)) d.open = false; });
     });
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return;
       if (preview) closeBrief(true);
-      all('details.pop[open]', function (d) { d.open = false; }); el('catchup').hidden = true;
+      all('details.pop[open]', function (d) { d.open = false; }); el('catchup').hidden = true; el('whatsnew').hidden = true;
       if (sel) { sel = null; renderSelection(); }
     });
     window.addEventListener('resize', function () { if (mode === 'airport') sizeField(); else { map.resize(); drawWide(); padMap(); if (preview) { var m = preview.match; map.fit([m.q.at,m.o.A,m.o.B],45); } } });
@@ -1192,6 +1266,8 @@ var UI = (function () {
     if (window.ResizeObserver) new ResizeObserver(guideLayout).observe(el('flightGuide'));
     if (guide.initialView()) guideNavigate(guide.initialView()); else setMode(prefs.open);
     showCatchUp(gap, events);
+    /* after the guide, so that it knows whether a walkthrough is showing */
+    if (typeof News !== 'undefined') News.check(function () { return guide.active(); }, Guide.fresh(S));
 
     var lastSettle = 0, lastDraw = 0, lastFrame = 0;
     var settle = function () {

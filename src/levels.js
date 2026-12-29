@@ -19,6 +19,8 @@ var Levels = (function () {
     AIRCRAFT.forEach(function (a) { if (now(a.minLevel)) out.unshift([a.name, (a.seats ? a.seats + ' seats' : a.cargoT + ' t of freight') + ', ' + Prefs.dist(a.range) + ' range', 'shop', 'See the aircraft']); });
     if (now(USED_GATE) && Care.on(S)) out.push(['Second-hand aircraft', 'Far cheaper than new, with some hours behind them', 'used', 'See what is for sale']);
     if (now(CONTRACT_GATE)) out.unshift(['Contracts', 'Regular clients who pay a bonus', 'contracts', 'See the contracts']);
+    if (now(CREW_GATE)) out.push(['Hiring crew', 'Take on people looking for work at your airport', 'crew', 'Go to your crew']);
+    if (now(FOCUS_GATE)) out.push(['Airline focus', 'Say what your airline is known for', 'focus', 'Choose a focus']);
     LOT_BUILDINGS.forEach(function (b) { if (now(b.levels[0].gate) && !Sim.lotOf(S, b.id)) out.push([b.name, b.levels[0].label, 'lots', 'Go to my land']); });
     if (LAND_PRICES[Sim.landOwned(S)] && now(LAND_PRICES[Sim.landOwned(S)].gate)) out.push(['Another lot', 'For ' + ui.money(LAND_PRICES[Sim.landOwned(S)].cost), 'lots', 'Go to my land']);
     BUILDINGS.forEach(function (b) { var n = S.buildings[b.id], L = b.levels[n]; if (L && now(L.gate)) out.push([b.name + ', level ' + (n + 1), L.label, b.id, 'Go to the ' + b.name.toLowerCase()]); });

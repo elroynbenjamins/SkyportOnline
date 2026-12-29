@@ -50,7 +50,8 @@ var Settings = (function () {
   function render() {
     var groups = GROUPS.map(function (g) { return '<section><h2>' + g[0] + '</h2>' + g[1].map(row).join('') + '</section>'; });
     var S = state(), remote = Store.isRemote;
-    groups.push('<section><h2>Getting started</h2><div class="set"><div><b>First flight walkthrough</b><small>Resume or replay the guided tour. Your airline stays as it is.</small></div><button class="quiet" data-do="guide">Open guide</button></div></section>');
+    groups.push('<section><h2>Getting started</h2><div class="set"><div><b>First flight walkthrough</b><small>Resume or replay the guided tour. Your airline stays as it is.</small></div><button class="quiet" data-do="guide">Open guide</button></div>' +
+      (typeof News === 'undefined' ? '' : '<div class="set"><div><b>What\'s new</b><small>See what changed in ' + News.VERSION + '.</small></div><button class="quiet" data-do="news">Read</button></div>') + '</section>');
     groups.push('<section><h2>Your airline</h2>' +
       '<form class="set tall" id="setName"><label for="setNameIn"><b>Name</b></label><div class="line"><input id="setNameIn" maxlength="32" autocomplete="off" value="' + ui.esc(S.carrier) + '"><button class="btn">Rename</button></div></form>' +
       (S.color ? '<div class="set tall"><div><b id="setPaintL">Colour</b><small>On your aircraft, your airport and the ranking.</small></div><div class="paints" id="setPaint" role="radiogroup" aria-labelledby="setPaintL">' + Start.paints(S.color) + '</div></div>' : '') +
@@ -94,7 +95,16 @@ var Settings = (function () {
     var entry = function (e) {
       return e && num(e.at) && num(e.n) && (e.kind === 'flight'
         ? reg(e.ac) && [e.pay, e.cost, e.dist, e.dur].every(num) && (e.from === undefined || (port(e.from) && port(e.to)))
-        : ['purchase', 'upgrade', 'grant', 'lot', 'rent', 'refund', 'contract', 'service', 'sale'].indexOf(e.kind) >= 0 && num(e.amount));
+        : ['purchase', 'upgrade', 'grant', 'lot', 'rent', 'refund', 'contract', 'service', 'sale', 'crew', 'focus'].indexOf(e.kind) >= 0 && num(e.amount));
+    };
+    var own = function (map, k) { return typeof k === 'string' && Object.prototype.hasOwnProperty.call(map, k); };
+    var unset = function (x) { return x === undefined || x === null; };
+    /* crew ids end up in the page's markup, so only the game's own shape passes */
+    var person = function (c) {
+      return c && /^p\d+$/.test(c.id) && own(CREW_BY_ROLE, c.role) && typeof c.name === 'string' && c.name.length >= 1 && c.name.length <= 60 &&
+        num(c.age) && num(c.xp) && c.xp >= 0 && (unset(c.ac) || reg(c.ac)) && (unset(c.until) || num(c.until)) && (unset(c.course) || own(CREW_COURSE_BY_ID, c.course)) &&
+        (c.done === undefined || (Array.isArray(c.done) && c.done.every(function (k) { return own(CREW_COURSE_BY_ID, k); }))) &&
+        (c.legs === undefined || num(c.legs)) && (c.hired === undefined || num(c.hired));
     };
     var ok = s && s.v === 1 && typeof s.carrier === 'string' && s.carrier.length >= 1 && s.carrier.length <= 40 && port(s.home) && num(s.cash) && num(s.xp) && num(s.seenAt) && num(s.nextReg) &&
       s.buildings && BUILDINGS.every(function (b) { var l = s.buildings[b.id]; return l >= 1 && l <= b.levels.length && l % 1 === 0; }) &&
@@ -104,12 +114,16 @@ var Settings = (function () {
       Array.isArray(s.fleet) && s.fleet.length && s.fleet.every(function (a) { return a && reg(a.id) && AC_BY_ID[a.type] && num(a.freeAt) && port(a.at) && (a.cond === undefined || (num(a.cond) && a.cond >= 0 && a.cond <= 100 && num(a.hours) && a.hours >= 0)) && (a.careAt === undefined || num(a.careAt)); }) &&
       (s.used === undefined || (Array.isArray(s.used) && s.used.every(function (x) { return /^\d+:\d+$/.test(x); }))) &&
       Array.isArray(s.flights) && s.flights.every(function (f) {
-        return f && /^(\d+:\d+|k\d+:\d+:\d+|h[A-Z0-9]+:\d+)$/.test(f.id) && (f.contract === undefined || /^\d+:\d+$/.test(f.contract)) && reg(f.acId) && port(f.from) && port(f.to) && (!f.ferryFrom || port(f.ferryFrom)) && [f.dist, f.departAt, f.arriveAt, f.pay, f.cost].every(num); }) &&
+        return f && /^(\d+:\d+|k\d+:\d+:\d+|h[A-Z0-9]+:\d+|p\d+)$/.test(f.id) && (f.contract === undefined || /^\d+:\d+$/.test(f.contract)) && reg(f.acId) && port(f.from) && port(f.to) && (!f.ferryFrom || port(f.ferryFrom)) && [f.dist, f.departAt, f.arriveAt, f.pay, f.cost].every(num); }) &&
       (!s.contracts || (Array.isArray(s.contracts) && s.contracts.length <= CONTRACT_MAX && s.contracts.every(function (c) {
         return c && /^\d+:\d+$/.test(c.id) && port(c.from) && port(c.to) && CONTRACT_TIERS[c.tier] && CLIENTS[c.client] && num(c.tier) && num(c.client) && typeof c.cargo === 'boolean' &&
           Object.prototype.hasOwnProperty.call(AC_BY_ID, c.want) && [c.dist, c.done, c.n, c.until, c.bonus].every(num); }) &&
         s.reps && typeof s.reps === 'object' && Object.keys(s.reps).every(function (k) { return CLIENTS[k] && num(s.reps[k]); }) &&
         Array.isArray(s.signed) && s.signed.every(function (x) { return typeof x === 'string'; }) && [s.kept, s.broken].every(function (x) { return x === undefined || num(x); }))) &&
+      (s.crew === undefined || (Array.isArray(s.crew) && s.crew.every(person))) &&
+      (s.hired === undefined || (Array.isArray(s.hired) && s.hired.every(function (x) { return /^\d+:\d+$/.test(x); }))) &&
+      (s.nextCrew === undefined || (num(s.nextCrew) && s.nextCrew >= 1 && s.nextCrew % 1 === 0)) &&
+      (unset(s.focus) || own(FOCUS_BY_ID, s.focus)) && (s.focusAt === undefined || num(s.focusAt)) &&
       (s.flown === undefined || num(s.flown)) && (s.color === undefined || PAINTS.some(function (p) { return p.id === s.color; })) &&
       (s.seen === undefined || (s.seen && typeof s.seen === 'object' && Object.keys(s.seen).every(function (c) { return port(c) && s.seen[c] && num(s.seen[c].n) && num(s.seen[c].at); }))) &&
       s.claims && typeof s.claims === 'object' && (!s.book || (Array.isArray(s.book) && s.book.every(entry) && Array.isArray(s.log) && s.log.every(entry) && num(s.bookSince)));
@@ -134,6 +148,7 @@ var Settings = (function () {
       }
       var act = b.dataset.do;
       if (act === 'guide') hooks.guide();
+      if (act === 'news') News.show();
       if (act === 'out') Store.auth.signOut().then(function () { location.reload(); });
       if (act === 'claim') Auth.openClaim();
       if (act === 'save') {
@@ -165,5 +180,5 @@ var Settings = (function () {
         .catch(function (x) { ui.toast(x.message, 'bad'); });
     });
   }
-  return { wire: wire, render: render };
+  return { wire: wire, render: render, readBackup: readBackup };
 })();

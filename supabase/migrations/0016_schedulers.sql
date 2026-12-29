@@ -1,7 +1,9 @@
 -- =====================================================================
 -- 0016_schedulers.sql — the Office does what it says, online as well.
 --
--- Run it after 0015. Safe to run twice, and with flights in the air.
+-- Run it after 0015. Safe to run twice, and with flights in the air. If a later file has been run,
+-- run every later one again afterwards, in order: they replace functions that
+-- this one defines.
 --
 -- Until now the server knew how many scheduler seats an Office has and
 -- counted landings flown by a scheduler, but nothing ever booked such a

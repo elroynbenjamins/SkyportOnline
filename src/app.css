@@ -134,7 +134,9 @@ h1,h2,h3{line-height:1.2; letter-spacing:-.015em; text-wrap:balance}
 .fly{min-width:78px; padding:8px 14px} .fly.later{background:var(--tint); color:var(--ink)} .fly.later:hover{background:var(--soft)}
 .facts{font-size:14px; color:var(--ink-2); grid-column:1}
 .facts em{display:inline-block; font-style:normal; font-weight:700; color:var(--ink); margin-right:8px}
-.facts em:empty,.ferry:empty{display:none}
+.facts em:empty,.ferry:empty,.facts [data-p=home]:empty{display:none}
+.facts [data-p=home]{display:block}
+.facts .lands,.cells small.lands{font-weight:700; color:var(--good)}
 .soon .facts em{color:var(--bad)}
 .ferry{grid-column:1 / -1; font-size:14px; color:var(--ink-2)}
 .fuse{position:absolute; left:20px; right:20px; bottom:0; height:3px; overflow:hidden}
@@ -142,6 +144,16 @@ h1,h2,h3{line-height:1.2; letter-spacing:-.015em; text-wrap:balance}
 .soon .fuse i{background:var(--bad)}
 .job.gone{opacity:.55} .job.gone .fuse,.job.no .fuse{display:none}
 .job.no .sign{background:var(--tint); color:var(--ink-2)}
+/* ---------- pop-up event: one offer, quietly, above the board ---------- */
+.popup{display:grid; gap:6px; padding:14px 20px 16px; border-bottom:1px solid var(--line); background:var(--lit)}
+.popup-tag{display:flex; gap:10px; align-items:baseline; font-size:13px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:var(--good)}
+.popup-tag span+span{margin-left:auto; color:var(--ink-3); font-weight:700; letter-spacing:0; text-transform:none}
+.popup h3{font-size:17px; font-weight:800}
+.popup-blurb,.popup-facts{font-size:14px; color:var(--ink-2)}
+.popup-act{display:flex; gap:10px; align-items:center; margin-top:4px}
+.popup-act b{font-size:19px; font-weight:800; color:var(--good); margin-right:auto}
+.popup-act b.bad{color:var(--bad)}
+.popup-act .quiet{font-weight:700; color:var(--ink-2); padding:9px 10px; min-height:44px}
 .none{padding:34px 28px; text-align:center; display:grid; gap:12px; justify-items:center}
 .none h3{font-size:18px} .none p{color:var(--ink-2)}
 .more{display:block; width:100%; padding:16px; text-align:center; font-weight:700; color:var(--ink-2); border-top:1px solid var(--line)}
@@ -352,7 +364,7 @@ ul.fx li.up{color:var(--up)} ul.fx li.down{color:var(--down)}
 .visa li span{grid-row:2; font-size:13.5px; color:var(--ink-2)} .visa .quiet{grid-row:1 / 3; grid-column:2; padding:7px 14px; font-size:14px; background:var(--soft)}
 
 /* ---- a new level ---- */
-[data-mode=accounts] .levelup,[data-mode=contracts] .levelup{left:auto; right:var(--edge)}
+@media (min-width:861px){[data-mode=accounts] .levelup,[data-mode=contracts] .levelup,[data-mode=crew] .levelup{left:auto; right:var(--edge)}}
 .rank-up{display:flex; align-items:center; gap:13px; padding-right:36px} .rank-up b{flex:none; display:grid; place-items:center; width:48px; height:48px; border-radius:99px; background:var(--livery,var(--own)); color:#fff; font-size:21px; font-weight:800; animation:pop .5s var(--ease)}
 @keyframes pop{from{transform:scale(.4)}}
 
@@ -373,6 +385,17 @@ ul.fx li.up{color:var(--up)} ul.fx li.down{color:var(--down)}
 .modal{position:fixed; inset:0; z-index:80; display:grid; place-items:center; padding:20px; background:#14283c80}
 .card{width:min(390px,100%); padding:30px; border-radius:26px; background:var(--paper); box-shadow:var(--shadow); display:grid; gap:12px; text-align:center}
 .card h2{font-size:24px; font-weight:800} .card .big{font-size:46px; font-weight:800; line-height:1.1; letter-spacing:-.03em} #cuBody{display:grid; gap:8px; margin-bottom:8px; color:var(--ink-2)}
+.card.wide{width:min(520px,100%); text-align:left; max-height:80vh; overflow-y:auto}
+.whatsnew-body{display:grid; gap:16px; margin-bottom:12px}
+.wn-highlights{display:grid; gap:12px}
+.wn-hi{display:flex; gap:12px; align-items:flex-start; padding:10px 14px; border-radius:14px; background:var(--tint)}
+.wn-icon{font-size:22px; line-height:1; flex-shrink:0; margin-top:2px}
+.wn-hi b{display:block; font-size:14px; font-weight:700} .wn-hi p{margin:2px 0 0; font-size:13px; line-height:1.4; color:var(--ink-2)}
+.wn-detail{margin-top:4px} .wn-detail summary{font-weight:600; font-size:14px; cursor:pointer; color:var(--ink-2); padding:6px 0}
+.wn-sections{display:grid; gap:16px; padding-top:8px}
+.wn-sections h3{font-size:14px; font-weight:700; margin-bottom:4px}
+.wn-sections ul{margin:0; padding-left:20px; display:grid; gap:3px; font-size:13px; line-height:1.4; color:var(--ink-2)}
+.wn-sections li::marker{color:var(--rail-2)}
 
 /* ---------- forms: signing in, founding ---------- */
 .fld{display:block; margin-bottom:13px}
@@ -419,6 +442,9 @@ ul.fx li.up{color:var(--up)} ul.fx li.down{color:var(--down)}
   .wide :is(.job,.heads){display:grid; grid-template-columns:minmax(146px,1.4fr) minmax(146px,1.4fr) 70px 80px 78px minmax(84px,.6fr) 72px 76px 78px 84px; gap:0 10px; align-items:center; padding:9px 14px 9px 20px}
   .wide .heads{position:sticky; top:0; z-index:2; padding-block:4px; background:var(--paper); border-bottom:1px solid var(--line); font-size:13px; font-weight:600; color:var(--ink-2)}
   .wide .heads[hidden]{display:none}
+  .heads .c-to{display:flex; gap:14px}
+  /* the To cell can run to three lines: keep them all clear of the airport code */
+  .cells>span:nth-child(2){padding-left:52px} .cells>span:nth-child(2) i{margin-left:-52px}
   .heads button{padding:6px 0; white-space:nowrap} .heads button:hover,.heads [aria-pressed=true]{color:var(--ink)} .heads [aria-pressed=true]{font-weight:800}
   .heads .up::after,.heads .down::after{content:""; display:inline-block; margin-left:5px; border:4px solid transparent; vertical-align:2px; border-bottom:5px solid currentColor; border-top:0} .heads .down::after{border-bottom:0; border-top:5px solid currentColor}
   .wide .cells{grid-area:1 / 1 / 2 / -3; display:grid; grid-template-columns:subgrid; align-items:center; font-size:14px; min-height:40px}

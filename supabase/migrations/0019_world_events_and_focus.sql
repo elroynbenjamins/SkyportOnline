@@ -190,7 +190,7 @@ $$;
 
 -- A training airline learns faster from the same flight.
 create or replace function aerovia.flight_xp(p_dist int, p_airline uuid) returns int
-language sql stable parallel safe as $$
+language sql stable parallel safe set search_path = aerovia, public as $$
   select round(greatest(12, round(p_dist / 3.0))
                * (1 + aerovia.lot_fx(p_airline, 'school'))
                * (1 + aerovia.focus_fx(p_airline, 'xp')))::int

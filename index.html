@@ -57,13 +57,23 @@
       <select id="jobSort" aria-label="Sort jobs">
         <option value="rate">Earns fastest</option><option value="net">Earns most</option>
         <option value="near">Closest pick-up</option><option value="time">Shortest</option>
+        <option value="home">Toward home</option>
       </select></div>
   </header>
   <div class="scroll">
     <div class="heads" id="jobHeads" role="group" aria-label="Sort jobs">
-      <button data-sort="from">From</button><button data-sort="to">To</button><button data-sort="dist">Distance</button><span class="c-kind">Carries</span>
+      <button data-sort="from">From</button><span class="c-to"><button data-sort="to">To</button><button data-sort="home">Toward home</button></span><button data-sort="dist">Distance</button><span class="c-kind">Carries</span>
       <button data-sort="time">Flight time</button><button data-sort="ready">Aircraft</button><button data-sort="close">Closes in</button>
       <button data-sort="rate" class="c-rate">Per minute</button><button data-sort="net">Profit</button><span></span>
+    </div>
+    <div class="popup" id="popup" role="group" aria-label="Offer just in" hidden>
+      <p class="popup-tag"><span id="popupKind"></span><span id="popupLeft"></span></p>
+      <h3 id="popupWhere"></h3>
+      <p class="popup-blurb" id="popupBlurb"></p>
+      <p class="popup-facts" id="popupFacts"></p>
+      <div class="popup-act"><b id="popupNet"></b>
+        <button class="btn" id="popupFly">Take it</button>
+        <button class="quiet" id="popupNo">No thanks</button></div>
     </div>
     <div id="jobList"></div>
     <div class="none" id="jobNone" hidden><h3 id="jobNoneHead"></h3><p id="jobNoneTxt"></p><button class="btn" id="jobWider">Look further away</button></div>
@@ -163,6 +173,13 @@
 <div class="toast" id="toast" role="status"></div>
 <div class="modal" id="catchup" role="dialog" aria-modal="true" aria-labelledby="cuTitle" hidden>
   <div class="card"><h2 id="cuTitle">Welcome back</h2><div id="cuBody"></div><button class="btn main" id="cuClose">Continue</button></div>
+</div>
+<div class="modal" id="whatsnew" role="dialog" aria-modal="true" aria-labelledby="wnTitle" hidden>
+  <div class="card wide">
+    <h2 id="wnTitle">Welcome to Aerovia 1.0</h2>
+    <div id="wnBody" class="whatsnew-body"></div>
+    <button class="btn main" id="wnClose">Got it</button>
+  </div>
 </div>
 
 <!-- Leave AEROVIA_CONFIG commented out to play the single-player build.
@@ -293,6 +310,7 @@
 <script src="src/contracts.js"></script>
 <script src="src/crew.js"></script>
 <script src="src/settings.js"></script>
+<script src="src/news.js"></script>
 <script src="src/guide.js"></script>
 <script src="src/ui.js"></script>
 <script>UI.boot();</script>

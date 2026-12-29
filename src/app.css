@@ -134,7 +134,9 @@ h1,h2,h3{line-height:1.2; letter-spacing:-.015em; text-wrap:balance}
 .fly{min-width:78px; padding:8px 14px} .fly.later{background:var(--tint); color:var(--ink)} .fly.later:hover{background:var(--soft)}
 .facts{font-size:14px; color:var(--ink-2); grid-column:1}
 .facts em{display:inline-block; font-style:normal; font-weight:700; color:var(--ink); margin-right:8px}
-.facts em:empty,.ferry:empty{display:none}
+.facts em:empty,.ferry:empty,.facts [data-p=home]:empty{display:none}
+.facts [data-p=home]{display:block}
+.facts .lands,.cells small.lands{font-weight:700; color:var(--good)}
 .soon .facts em{color:var(--bad)}
 .ferry{grid-column:1 / -1; font-size:14px; color:var(--ink-2)}
 .fuse{position:absolute; left:20px; right:20px; bottom:0; height:3px; overflow:hidden}
@@ -419,6 +421,9 @@ ul.fx li.up{color:var(--up)} ul.fx li.down{color:var(--down)}
   .wide :is(.job,.heads){display:grid; grid-template-columns:minmax(146px,1.4fr) minmax(146px,1.4fr) 70px 80px 78px minmax(84px,.6fr) 72px 76px 78px 84px; gap:0 10px; align-items:center; padding:9px 14px 9px 20px}
   .wide .heads{position:sticky; top:0; z-index:2; padding-block:4px; background:var(--paper); border-bottom:1px solid var(--line); font-size:13px; font-weight:600; color:var(--ink-2)}
   .wide .heads[hidden]{display:none}
+  .heads .c-to{display:flex; gap:14px}
+  /* the To cell can run to three lines: keep them all clear of the airport code */
+  .cells>span:nth-child(2){padding-left:52px} .cells>span:nth-child(2) i{margin-left:-52px}
   .heads button{padding:6px 0; white-space:nowrap} .heads button:hover,.heads [aria-pressed=true]{color:var(--ink)} .heads [aria-pressed=true]{font-weight:800}
   .heads .up::after,.heads .down::after{content:""; display:inline-block; margin-left:5px; border:4px solid transparent; vertical-align:2px; border-bottom:5px solid currentColor; border-top:0} .heads .down::after{border-bottom:0; border-top:5px solid currentColor}
   .wide .cells{grid-area:1 / 1 / 2 / -3; display:grid; grid-template-columns:subgrid; align-items:center; font-size:14px; min-height:40px}

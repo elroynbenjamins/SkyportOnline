@@ -57,11 +57,12 @@
       <select id="jobSort" aria-label="Sort jobs">
         <option value="rate">Earns fastest</option><option value="net">Earns most</option>
         <option value="near">Closest pick-up</option><option value="time">Shortest</option>
+        <option value="home">Toward home</option>
       </select></div>
   </header>
   <div class="scroll">
     <div class="heads" id="jobHeads" role="group" aria-label="Sort jobs">
-      <button data-sort="from">From</button><button data-sort="to">To</button><button data-sort="dist">Distance</button><span class="c-kind">Carries</span>
+      <button data-sort="from">From</button><span class="c-to"><button data-sort="to">To</button><button data-sort="home">Toward home</button></span><button data-sort="dist">Distance</button><span class="c-kind">Carries</span>
       <button data-sort="time">Flight time</button><button data-sort="ready">Aircraft</button><button data-sort="close">Closes in</button>
       <button data-sort="rate" class="c-rate">Per minute</button><button data-sort="net">Profit</button><span></span>
     </div>

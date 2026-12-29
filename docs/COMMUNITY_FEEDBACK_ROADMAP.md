@@ -52,7 +52,7 @@ Owner direction: Skyrama is the main inspiration, with Lastavia and other airpor
 | P0.0 | Economy and progression baseline | Simulate clock, XP, prices, passive income and offline schedules together; establish calendar milestones before live changes. |
 | P0 (launch blocker) | Mobile web launch readiness | Full-height phone jobs/fleet, portrait-first controls, physical Android/iOS browser tests, touch navigation, refresh and account continuity, 2D fallback. |
 | P0.1 | Online scheduler parity | Office purchase delivers advertised benefit online; deterministic catch-up, commission accounting and no duplicated claims or settlements. |
-| P0.2 | Market coverage & return-to-hub discovery | Players can reliably find meaningful routes and see ferry cost, distance toward hub, net earnings and ETA before choosing. |
+| P0.2 | Market coverage & return-to-hub discovery | Players can reliably find meaningful routes and see ferry cost, distance toward hub, net earnings and ETA before choosing. Distance toward home and the sort are **done** (see Market availability); coverage and the rest are open. |
 | P0.3 | Fleet planning & market UX | Extend one follow-up into safe bounded scheduling; quick filters, mobile usability and clear booking conflicts. |
 | P1 parallel | Community launch and PWA | Honest prototype showcase, feedback funnel, installable web app and release-readiness gates; native store apps later. |
 | P1 parallel | What's new panel | Publish shipped changes and show a nonintrusive unread release indicator. |
@@ -111,7 +111,9 @@ Finish server-authoritative scheduler operation first; then add per-aircraft/gro
 **Priority:** P0 · **Status:** Partial  
 **Source IDs (net votes):** #2 (42), #3 (26), #6 (14), #25 (7), #32 (6), #33 (6), #35 (5), #39 (5), #48 (5), #49 (5), #73 (4), #75 (4), #83 (3), #100 (3), #101 (3), #107 (3), #120 (2), #131 (2), #132 (2), #133 (2), #149 (1), #160 (0), #166 (-1).
 
-Use current generated market, profit/time/destination sorting, search, radius and ferry cap. Add hub-distance improvement and bearing; destination country, region, min net, aircraft compatibility, actual ready time, maximum empty distance, favourites, swap and visible-map filters. Show ETA, duration, reserved load, ferry cost and reasons offers cannot be booked. Audit low-demand airports and NPC competition before raising supply; preserve meaningful demand/price differences. Measure claim latency/loss and evaluate short fair allocation windows only for genuinely scarce lots.
+Distance toward home is **done** (client only, no economy change): for an aircraft away from home the job board says how much nearer or farther each job leaves it, marks jobs that land at home, and offers a Toward home sort on the desktop column heads and in the phone dropdown (`quote().toward` in src/sim.js). Jobs still have to be posted within the pick-up radius: nothing new is generated, so a return job is not guaranteed.
+
+Use current generated market, profit/time/destination sorting, search, radius and ferry cap. Still to add: bearing; destination country, region, min net, aircraft compatibility, actual ready time, maximum empty distance, favourites, swap and visible-map filters. Show ETA, duration, reserved load, ferry cost and reasons offers cannot be booked. Audit low-demand airports and NPC competition before raising supply; preserve meaningful demand/price differences. Measure claim latency/loss and evaluate short fair allocation windows only for genuinely scarce lots.
 
 ### Aircraft maintenance and lifecycle
 

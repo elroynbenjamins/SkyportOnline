@@ -50,7 +50,8 @@ var Settings = (function () {
   function render() {
     var groups = GROUPS.map(function (g) { return '<section><h2>' + g[0] + '</h2>' + g[1].map(row).join('') + '</section>'; });
     var S = state(), remote = Store.isRemote;
-    groups.push('<section><h2>Getting started</h2><div class="set"><div><b>First flight walkthrough</b><small>Resume or replay the guided tour. Your airline stays as it is.</small></div><button class="quiet" data-do="guide">Open guide</button></div></section>');
+    groups.push('<section><h2>Getting started</h2><div class="set"><div><b>First flight walkthrough</b><small>Resume or replay the guided tour. Your airline stays as it is.</small></div><button class="quiet" data-do="guide">Open guide</button></div>' +
+      '<div class="set"><div><b>What\'s new</b><small>See what changed in ' + News.VERSION + '.</small></div><button class="quiet" data-do="news">Read</button></div></section>');
     groups.push('<section><h2>Your airline</h2>' +
       '<form class="set tall" id="setName"><label for="setNameIn"><b>Name</b></label><div class="line"><input id="setNameIn" maxlength="32" autocomplete="off" value="' + ui.esc(S.carrier) + '"><button class="btn">Rename</button></div></form>' +
       (S.color ? '<div class="set tall"><div><b id="setPaintL">Colour</b><small>On your aircraft, your airport and the ranking.</small></div><div class="paints" id="setPaint" role="radiogroup" aria-labelledby="setPaintL">' + Start.paints(S.color) + '</div></div>' : '') +
@@ -134,6 +135,7 @@ var Settings = (function () {
       }
       var act = b.dataset.do;
       if (act === 'guide') hooks.guide();
+      if (act === 'news') News.show();
       if (act === 'out') Store.auth.signOut().then(function () { location.reload(); });
       if (act === 'claim') Auth.openClaim();
       if (act === 'save') {

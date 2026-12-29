@@ -373,6 +373,17 @@ ul.fx li.up{color:var(--up)} ul.fx li.down{color:var(--down)}
 .modal{position:fixed; inset:0; z-index:80; display:grid; place-items:center; padding:20px; background:#14283c80}
 .card{width:min(390px,100%); padding:30px; border-radius:26px; background:var(--paper); box-shadow:var(--shadow); display:grid; gap:12px; text-align:center}
 .card h2{font-size:24px; font-weight:800} .card .big{font-size:46px; font-weight:800; line-height:1.1; letter-spacing:-.03em} #cuBody{display:grid; gap:8px; margin-bottom:8px; color:var(--ink-2)}
+.card.wide{width:min(520px,100%); text-align:left; max-height:80vh; overflow-y:auto}
+.whatsnew-body{display:grid; gap:16px; margin-bottom:12px}
+.wn-highlights{display:grid; gap:12px}
+.wn-hi{display:flex; gap:12px; align-items:flex-start; padding:10px 14px; border-radius:14px; background:var(--tint)}
+.wn-icon{font-size:22px; line-height:1; flex-shrink:0; margin-top:2px}
+.wn-hi b{display:block; font-size:14px; font-weight:700} .wn-hi p{margin:2px 0 0; font-size:13px; line-height:1.4; color:var(--ink-2)}
+.wn-detail{margin-top:4px} .wn-detail summary{font-weight:600; font-size:14px; cursor:pointer; color:var(--ink-2); padding:6px 0}
+.wn-sections{display:grid; gap:16px; padding-top:8px}
+.wn-sections h3{font-size:14px; font-weight:700; margin-bottom:4px}
+.wn-sections ul{margin:0; padding-left:20px; display:grid; gap:3px; font-size:13px; line-height:1.4; color:var(--ink-2)}
+.wn-sections li::marker{color:var(--rail-2)}
 
 /* ---------- forms: signing in, founding ---------- */
 .fld{display:block; margin-bottom:13px}

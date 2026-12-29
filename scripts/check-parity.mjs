@@ -171,19 +171,22 @@ for (const key of POPUP_KEYS) {
 }
 check('popup window length', Events.POPUP.windowMs, sql('select aerovia.popup_window_ms()'));
 check('popup life', Events.POPUP.lifeMs, sql('select aerovia.popup_life_ms()'));
+/* no limit, a first turboprop without a shed, and a freighter with one */
+const REACHES = [null, { pax: 1100, cargo: 0 }, { pax: 3300, cargo: 1500 }];
 for (const key of POPUP_KEYS) {
-  for (const code of ['AMS', 'FCO', 'KEF', 'PPT']) {
+  for (const [code, reach] of ['AMS', 'FCO', 'KEF', 'PPT'].flatMap((c) => REACHES.map((r) => [c, r]))) {
+    const limits = reach ? `, ${reach.pax}, ${reach.cargo}` : '';
     const rows = sql(`select string_agg(concat_ws(' ', p.popup_id, p.kind, p.from_code, p.to_code, p.dist_km,
         case when p.cargo then 't' else 'f' end, p.want_type, round(p.premium, 6)::float8, p.open_ms, p.expires_ms), ','
-        order by w) from generate_series(1000, 1059) w, lateral aerovia.popup('${key}', w, '${code}', 'AMS') p`);
+        order by w) from generate_series(1000, 1059) w, lateral aerovia.popup('${key}', w, '${code}', 'AMS'${limits}) p`);
     const pgRows = rows ? rows.split(',') : [];
     const jsRows = [];
     for (let w = 1000; w < 1060; w++) {
-      const o = Sim.buildPopup(key, w, code, 'AMS', 0);
+      const o = Sim.buildPopup(key, w, code, 'AMS', 0, reach);
       if (o) jsRows.push([o.id, o.kind, o.A.code, o.B.code, o.dist, o.cargo ? 't' : 'f', o.want.id,
         Number(o.premium.toFixed(6)), o.openAt, o.expiresAt].join(' '));
     }
-    check(`popups at ${code} for ${key.slice(0, 8)}`, jsRows.length, pgRows.length);
+    check(`popups at ${code}${limits} for ${key.slice(0, 8)}`, jsRows.length, pgRows.length);
     jsRows.forEach((r, i) => { if (r !== pgRows[i]) check('popup', r, pgRows[i]); });
   }
 }

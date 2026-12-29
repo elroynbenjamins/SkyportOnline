@@ -164,7 +164,13 @@ saved.forEach((e) => Events.all.push(e));
 /* ---- 4. pop-up events (stage E1) ---- */
 
 const P = Events.POPUP;
-check(P.enabled === false, 'stage E1: pop-ups are not live yet');
+check(P.enabled === false && P.local === true,
+  'stage E1: pop-ups are dark online and live in local play');
+
+/* The flag has to actually gate it, not just be read somewhere. */
+const onlineState = { airlineId: '9f2c4d1e-7a3b-4c55-9e10-2b7d6f8a1c03', carrier: 'Online Air', home: 'AMS',
+  claims: {}, flights: [], fleet: [{ id: 'WE101', type: 'do228', freeAt: 0, at: 'AMS' }] };
+check(Sim.popupFor(onlineState, Sim.now()) === null, 'an online airline is offered no pop-up');
 
 /* The constants the SQL generator reads back. Same crude mirror test as
    the calendar: it only has to notice one side moving. */
@@ -238,6 +244,129 @@ for (let win = 1000; win < 1400; win++) {
   if (o && o.kind === 'positioning') { positioning++; if (o.B.code !== 'AMS') fail(`positioning deal at FCO goes to ${o.B.code}, not home`); }
 }
 check(positioning > 0, `positioning deals point at base (${positioning} sampled)`);
+let away = 0;
+for (let win = 1000; win < 1400; win++) {
+  const o = Sim.buildPopup(keys[0], win, 'AMS', 'AMS', 0);
+  if (o && o.kind === 'positioning') away++;
+}
+check(away === 0, `no positioning deal for an aircraft already at base (${away} found)`);
+
+/* Only what the standing aircraft can fly. A Do228 without a cargo shed:
+   1400 km with passengers, no freight at all. */
+let wrong = 0, offered = 0;
+for (let win = 1000; win < 1400; win++) {
+  const o = Sim.buildPopup(keys[0], win, 'AMS', 'AMS', 0, { pax: 1400, cargo: 0 });
+  if (!o) continue;
+  offered++;
+  if (o.cargo || o.dist > 1400) wrong++;
+}
+check(offered > 0 && wrong === 0, `every pop-up offered to a first aircraft can be flown (${offered} sampled, ${wrong} not)`);
+
+/* ---- 5. taking, losing and refusing a pop-up, in local play ---- */
+
+/* The clock is the player's, so the tests hold it still and move it. */
+const realNow = Date.now;
+let clockAt = realNow();
+Date.now = () => clockAt;
+const toGame = (g) => { clockAt += (g - Sim.now()) / Sim.TIME_SCALE; };
+
+function player(planes = 2) {
+  const s = Sim.freshSave('Kestrel Air', 'AMS');
+  s.flown = 1;                                             // the first session is over
+  for (let i = 1; i < planes; i++) {
+    s.fleet.push({ id: 'WE' + (101 + i), type: 'do228', freeAt: s.fleet[0].freeAt, at: 'AMS', cond: 100, hours: 0 });
+  }
+  return s;
+}
+/* Move on to the next window that offers this airline something. */
+function nextPopup(s, from) {
+  for (let win = from; win < from + 200; win++) {
+    for (let step = 0; step < 24; step++) {
+      toGame(win * P.windowMs + step * P.windowMs / 24 + 1000);
+      s.fleet.forEach((a) => { a.freeAt = Math.min(a.freeAt, Sim.now()); });
+      const o = Sim.popupFor(s, Sim.now());
+      if (o) return o;
+    }
+  }
+  throw new Error('no pop-up in 200 windows');
+}
+const start = Sim.popupWindowOf(Sim.now()) + 1;
+
+/* accept and claim */
+let s = player();
+let o = nextPopup(s, start);
+const f = Sim.accept(s, o, 'WE101');
+check(typeof f === 'object' && f.id === o.id && s.flights.length === 1 && s.claims[o.id] === true,
+  'taking a pop-up books the flight and claims it');
+check(f.departAt <= o.expiresAt && f.pay - f.cost === Sim.quote(player(), o, s.fleet[0]).net,
+  'it leaves before it expires and pays what was quoted');
+check(Sim.accept(s, o, 'WE102') === 'That job has gone.' && s.flights.length === 1,
+  'the same card cannot be taken a second time');
+check(Sim.popupFor(s, Sim.now()) === null, 'a taken pop-up is not offered again');
+
+/* expiry and late */
+s = player();
+o = nextPopup(s, start);
+toGame(o.expiresAt);
+check(Sim.accept(s, o, 'WE101') === 'That job has gone.' && s.flights.length === 0 && !s.claims[o.id],
+  'an expired pop-up cannot be taken');
+check(Sim.popupFor(s, Sim.now()) === null, 'and it is off the screen');
+s = player();
+o = nextPopup(s, start);
+s.flights.push({ id: 'x', acId: 'WE101', from: 'AMS', to: o.A.code, departAt: Sim.now() - 1000, arriveAt: o.expiresAt + 3600000 });
+check(Sim.unfit(s, o, s.fleet[0], Sim.MAX_FERRY) === 'late' && typeof Sim.accept(s, o, 'WE101') === 'string',
+  'nothing is queued on an aircraft that lands after the offer has gone');
+
+/* decline */
+s = player();
+o = nextPopup(s, start);
+const cash = s.cash;
+Sim.declinePopup(s, o);
+check(Sim.popupFor(s, Sim.now()) === null && s.cash === cash, 'declining is free and it stays declined');
+check(Sim.accept(s, o, 'WE101') === 'That job has gone.', 'a declined card cannot be taken after all');
+
+/* pruning */
+const old = o.id;
+s.claims['p1'] = true;
+s.claims[o.id] = true;
+toGame((o.win + 1) * P.windowMs + 1000);
+Sim.resolve(s);
+check(!s.claims.p1 && !s.claims[old] && !s.popupsDeclined[old] && !s.popupShown,
+  'claims and declines of past windows are dropped');
+
+/* one window, one job */
+s = player();
+s.fleet[1].at = 'LHR';
+o = nextPopup(s, start);
+const same = (x) => x && x.id === o.id && x.A.code === o.A.code && x.B.code === o.B.code;
+const there = s.fleet.find((a) => a.at === o.A.code);
+s.flights.push({ id: 'x', acId: there.id, from: o.A.code, to: 'CDG', departAt: Sim.now() - 1000, arriveAt: Sim.now() + 3600000 });
+check(same(Sim.popupFor(s, Sim.now())), 'the offer stays the same job when its aircraft takes off');
+s.flights.length = 0;
+there.type = 'a333';
+check(same(Sim.popupFor(s, Sim.now())), 'and when a different aircraft stands there');
+
+/* The ceiling is on profit, against the same leg as an ordinary job. */
+let over = 0, quoted = 0, best = 0;
+for (const focus of [null, 'charter']) {
+  s = player(1);
+  s.focus = focus;
+  for (let win = start; win < start + 400; win++) {
+    for (const code of ['AMS', 'LHR', 'FCO']) {
+      const p = Sim.buildPopup('local:Kestrel Air', win, code, 'AMS', Sim.now(), { pax: 1400, cargo: 0 });
+      if (!p) continue;
+      s.fleet[0].at = code;
+      const q = Sim.quote(s, p, s.fleet[0]);
+      const usual = Sim.quote(s, { ...p, popup: false, urgency: 1 }, s.fleet[0]).net;
+      quoted++;
+      if (usual > 0) { best = Math.max(best, q.net / usual - 1); if (q.net > usual * (1 + P.premium)) over++; }
+      else if (q.net > usual) over++;
+    }
+  }
+}
+check(quoted > 0 && over === 0,
+  `no pop-up nets more than ${P.premium * 100}% over the usual (${quoted} quoted, best +${Math.round(best * 100)}%)`);
+Date.now = realNow;
 
 console.log(fails ? `\n${fails} event calendar failure(s)` : '\nall event calendar checks passed');
 process.exit(fails ? 1 : 0);

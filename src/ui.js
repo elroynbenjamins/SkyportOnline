@@ -441,8 +441,51 @@ var UI = (function () {
     return r;
   }
 
+  /* ---- pop-up event ------------------------------------------------
+     One offer, above the board, never a dialog: it must not take a click
+     meant for a flight control. Saying no is a plain button and costs
+     nothing; letting it expire costs nothing either. */
+  var popOffer = null;
+  function renderPopup(t) {
+    var box = el('popup');
+    if (!box) return;
+    var o = Store.popup ? Store.popup() : null;
+    var m = o ? match(o, t) : null;
+    popOffer = m && m.q ? o : null;                   // only offer what can be flown
+    box.hidden = !popOffer;
+    if (!popOffer) return;
+    var q = m.q, left = o.expiresAt - t;
+    put(el('popupKind'), o.title);
+    put(el('popupLeft'), 'Open for ' + wait(left));
+    put(el('popupWhere'), o.A.city + ' → ' + o.B.city);
+    put(el('popupBlurb'), o.blurb);
+    put(el('popupFacts'), Prefs.dist(o.dist) + ', ' + (o.cargo ? 'freight' : 'passengers') + ', ' + wait(q.dur) +
+      (q.usual > 0 && q.net > q.usual ? ' · ' + Math.round((q.net / q.usual - 1) * 100) + '% more profit than usual' : '') +
+      (q.ferry ? ' · ' + q.ac.id + ' flies ' + Prefs.dist(q.ferry) + ' empty from ' + q.at.city + ' first' : ' · ' + q.ac.id));
+    var net = el('popupNet');
+    put(net, (q.net > 0 ? '+' : '') + money(q.net));
+    net.className = q.net <= 0 ? 'bad' : '';
+    var fly = el('popupFly');
+    put(fly, q.free ? 'Take it' : 'Take it next');
+    fly.disabled = !!pendingFly[q.ac.id];
+    fly.setAttribute('aria-label', (q.free ? 'Take ' : 'Queue ') + o.A.city + ' to ' + o.B.city + ' with ' + q.ac.id);
+  }
+
+  function takePopup() {
+    var o = popOffer, t = Sim.now(), m = o && match(o, t);
+    if (!o || !m || !m.q) return;
+    pendingFly[m.q.ac.id] = 1;
+    Store.acceptPopup(o, m.q.ac.id).then(function () {
+      delete pendingFly[m.q.ac.id];
+      Prefs.play('sndFly');
+      if (prefs.msgFly) toast(m.q.ac.id + (m.q.free ? ' is off' : ' flies next') + ' to ' + o.B.city, 'good');
+      popOffer = null; renderAll();
+    }).catch(function (e) { delete pendingFly[m.q.ac.id]; toast(e.message, 'bad'); renderAll(); });
+  }
+
   function renderJobs() {
     var t = Sim.now(), now = Date.now(), here = {}, locked = [], live = [], goneN = {};
+    renderPopup(t);
     Store.board(prefs.radius).forEach(function (o) {
       if (o.state !== 'open') { goneN[o.id] = o; return; }
       if (!wanted(o)) return;
@@ -650,6 +693,12 @@ var UI = (function () {
     };
     el('jobWider').onclick = function () { if (this.dataset.sick) lookAfter(this.dataset.sick); else setRadius(RADII[RADII.indexOf(prefs.radius) + 1]); };
     el('jobLocked').onclick = function () { showLocked = !showLocked; renderJobs(); };
+    el('popupFly').onclick = takePopup;
+    el('popupNo').onclick = function () {
+      if (!popOffer || !Store.declinePopup) return;
+      var o = popOffer; popOffer = null; el('popup').hidden = true;
+      Store.declinePopup(o).then(function () { renderJobs(); });
+    };
     var box = el('jobList');
     box.addEventListener('click', function (e) {
       var n = e.target.closest('.job'), b = e.target.closest('[data-fly]'); if (!n) return;

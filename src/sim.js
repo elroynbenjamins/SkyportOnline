@@ -1380,7 +1380,7 @@ var Sim = (function () {
     schedPick:schedPick, flightCost:flightCost, flightPay:flightPay, grossFor:grossFor, nearby:nearby,
     CREW_WINDOW_MS:CREW_WINDOW_MS, crewWin:crewWin, candidate:candidate, crewBoard:crewBoard, crewStars:crewStars, crewNext:crewNext,
     crewList:crewList, crewOfRole:crewOfRole, findCrew:findCrew, crewOn:crewOn, crewBusy:crewBusy, crewCap:crewCap, crewFull:crewFull,
-    hire:hire, dismiss:dismiss, assign:assign, train:train, crewBack:crewBack, staffUp:staffUp,
+    hire:hire, dismiss:dismiss, assign:assign, train:train, crewBack:crewBack, staffUp:staffUp, crewWas:crewWas, crewRisen:crewRisen,
     crewRank:crewRank, crewPast:crewPast, crewFrom:crewFrom, courseName:courseName, courseDone:courseDone
   };
 })();

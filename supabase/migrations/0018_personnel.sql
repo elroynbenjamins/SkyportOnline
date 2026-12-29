@@ -1,7 +1,10 @@
 -- =====================================================================
 -- 0018_personnel.sql — pilots, cabin crew and mechanics.
 --
--- Run it after 0017. Safe to run twice. Mirrors CREW_* in src/data.js and
+-- Run it after 0017. Safe to run twice. If a later file has been run,
+-- run every later one again afterwards, in order: they replace functions that
+-- this one defines.
+-- Mirrors CREW_* in src/data.js and
 -- the personnel section of src/sim.js; check-parity.mjs compares the two
 -- so the six people the page offers are the six this file hires.
 --
@@ -36,9 +39,11 @@ drop policy if exists crew_own on aerovia.crew;
 create policy crew_own on aerovia.crew for select to authenticated using (airline_id = aerovia.my_airline());
 
 alter table aerovia.crew add column if not exists courses_done text[] not null default '{}';
+-- Every ledger_kind_check lists all the kinds there are, later ones too, so
+-- that running this file again does not trip over rows already written.
 alter table aerovia.ledger drop constraint if exists ledger_kind_check;
 alter table aerovia.ledger add constraint ledger_kind_check
-  check (kind in ('flight','purchase','upgrade','grant','lot','rent','refund','contract','service','sale','crew'));
+  check (kind in ('flight','purchase','upgrade','grant','lot','rent','refund','contract','service','sale','crew','focus'));
 
 -- ---------- the numbers, mirrored from src/data.js ----------
 create or replace function aerovia.crew_gate() returns int language sql immutable parallel safe as $$ select 3 $$;
@@ -240,10 +245,15 @@ begin
 end $$;
 revoke execute on function aerovia.staff_up(uuid) from public, anon, authenticated;
 
+-- Only for airlines that have never had anybody: running this again must not
+-- hand out free people for aircraft bought since.
 do $$
 declare a record;
 begin
-  for a in select id from aerovia.airlines loop perform aerovia.staff_up(a.id); end loop;
+  for a in select id from aerovia.airlines x
+            where not exists (select 1 from aerovia.crew k where k.airline_id = x.id) loop
+    perform aerovia.staff_up(a.id);
+  end loop;
 end $$;
 
 -- A newly founded airline gets a crew for its first aircraft the same way.

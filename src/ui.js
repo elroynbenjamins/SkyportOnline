@@ -314,7 +314,7 @@ var UI = (function () {
     if (sel && sel.kind === 'mine' && S.flights.indexOf(sel.f) < 0) {       // landed, or refreshed from the server
       sel.f = S.flights.filter(function (f) { return f.id === sel.f.id; })[0]; if (!sel.f) sel = null;
     }
-    if (!sel || ['airport', 'contracts', 'accounts', 'settings'].indexOf(mode) >= 0) { box.hidden = true; return; }
+    if (!sel || ['airport', 'contracts', 'crew', 'accounts', 'settings'].indexOf(mode) >= 0) { box.hidden = true; return; }
     var X = '<button class="icon x" id="selX" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
     if (sel.kind === 'event') {
       var e = sel.e, over = e.to <= Sim.now();
@@ -1068,7 +1068,7 @@ var UI = (function () {
   function begin() {
     return Store.init().then(function (state) {
       S = state;
-      var gap = Store.mode === 'local' ? Sim.now() - (S.seenAt || Sim.now()) : 0;
+      var gap = Sim.now() - (S.seenAt || Sim.now());
       return Store.settle().then(function (events) { startUp(gap, events); });
     });
   }
@@ -1101,7 +1101,7 @@ var UI = (function () {
     });
     Care.wire(el('levelup'), tools, get);
     Levels.wire(el('levelup'), tools, function (to) {
-      if (/^care:/.test(to)) lookAfter(to.slice(5)); else if (to === 'shop' || to === 'used') { shop = to === 'used' ? to : 'new'; setMode('fleet'); } else if (to === 'contracts') setMode('contracts'); else { setMode('airport'); pickBld(to); }
+      if (/^care:/.test(to)) lookAfter(to.slice(5)); else if (to === 'shop' || to === 'used') { shop = to === 'used' ? to : 'new'; setMode('fleet'); } else if (to === 'contracts' || to === 'crew') setMode(to); else { setMode('airport'); pickBld(to); }
     });
     Stamps.init(tools, get);
     Contracts.wire(el('conBody'), tools, get, renderAll);

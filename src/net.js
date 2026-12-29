@@ -52,6 +52,13 @@ var Store = (function () {
       var r = o ? Sim.accept(S, o, acId) : 'That job has gone.';
       return typeof r === 'string' ? Promise.reject(new Error(r)) : Promise.resolve(r);
     },
+    /* Pop-up events. Local play only for now: see src/events.js. */
+    popup: function () { return Sim.popupFor(S, Sim.now()); },
+    acceptPopup: function (o, acId) {
+      var r = Sim.accept(S, o, acId);
+      return typeof r === 'string' ? Promise.reject(new Error(r)) : Promise.resolve(r);
+    },
+    declinePopup: function (o) { Sim.declinePopup(S, o); return Promise.resolve(); },
     cancelNext: function (acId) {
       var err = Sim.cancelNext(S, acId);
       return err ? Promise.reject(new Error(err)) : Promise.resolve();
@@ -346,6 +353,9 @@ var Store = (function () {
           boardCache.at = 0; return Remote.refresh();
         });
     },
+    /* Dark online: the server has the generator but not the accept path,
+       so offering one here would be an offer nobody could take. */
+    popup: function () { return null; },
     cancelNext: function (acId) {
       return rpc('aerovia_cancel_next', { p_aircraft: Sim.findAc(S, acId).uuid })
         .then(function () { boardCache.at = 0; return Remote.refresh(); });

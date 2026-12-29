@@ -304,6 +304,9 @@ var Sim = (function () {
      refuses it. The window is in the id, so any client can work this out. */
   function closesAt(offerId) { return (parseInt(offerId, 10) + 2) * WINDOW_MS; }
 
+  /* The same for any offer in hand: a pop-up carries its own expiry. */
+  function closes(o) { return o.popup ? o.expiresAt : closesAt(o.id); }
+
   function buildOffer(win, idx, t) {
     var seed = Math.imul(win, 0x85ebca77) ^ Math.imul(idx, 0xc2b2ae3d);
     var A = AIRPORTS[Math.floor(idx / OFFERS_PER_AIRPORT)], n = idx % OFFERS_PER_AIRPORT;
@@ -445,53 +448,126 @@ var Sim = (function () {
     return (Math.imul(Events.airlineSeed(key), 0x85ebca77) ^ Math.imul(win, 0xc2b2ae3d)) >>> 0;
   }
 
-  function buildPopup(key, win, code, home, t) {
+  /* When this window's pop-up opens. It depends on the seed alone, not on
+     the airport, so every origin agrees about when it closes. */
+  function popupOpenAt(key, win) {
+    return win * Events.POPUP.windowMs +
+      Math.floor(rnd(popupSeed(key, win) ^ 0x0e06) * Events.POPUP.windowMs * 0.5);
+  }
+
+  /* `reach` is how far the aircraft standing at `code` can take each sort of
+     job, in km: { pax, cargo }, 0 where none of them can. Only kinds that
+     fit are drawn from, so a window is never spent on a job nobody could
+     fly. Left out, everything fits. Mirrored by aerovia.popup(). */
+  function buildPopup(key, win, code, home, t, reach) {
     var A = AIRPORT_BY_CODE[code];
     if (!A) return null;
     var seed = popupSeed(key, win);
     if (rnd(seed ^ 0x0e01) >= Events.POPUP.chance) return null;
-    var kinds = Events.POPUP.kinds;
-    var kind = kinds[Math.floor(rnd(seed ^ 0x0e02) * kinds.length) % kinds.length];
-    var list = jobsNear(A), B;
-    if (kind.pool === 'home') B = AIRPORT_BY_CODE[home];
-    else if (kind.pool === 0) B = AIRPORTS[aiCityIndex(seed ^ 0x0e03, 2)];
-    else B = list[Math.floor(rnd(seed ^ 0x0e04) * Math.min(kind.pool, list.length))];
-    if (!B || B === A || gcDistance(A, B) < MIN_HOP) B = list[0];
-    if (!B) return null;
-    var dist = gcDistance(A, B);
+    var list = jobsNear(A), fits = [];
+    Events.POPUP.kinds.forEach(function (k) {
+      var B;
+      if (k.pool === 'home') {
+        /* A lift toward base. At base, or next door to it, there is none:
+           it must never be swapped for a flight the other way. */
+        B = AIRPORT_BY_CODE[home];
+        if (!B || B === A || gcDistance(A, B) < MIN_HOP) return;
+      } else {
+        if (k.pool === 0) B = AIRPORTS[aiCityIndex(seed ^ 0x0e03, 2)];
+        else B = list[Math.floor(rnd(seed ^ 0x0e04) * Math.min(k.pool, list.length))];
+        if (!B || B === A || gcDistance(A, B) < MIN_HOP) B = list[0];
+        if (!B) return;
+      }
+      if (reach && Math.round(gcDistance(A, B)) > (k.cargo ? reach.cargo : reach.pax)) return;
+      fits.push({ kind: k, B: B });
+    });
+    if (!fits.length) return null;
+    var pick = fits[Math.floor(rnd(seed ^ 0x0e02) * fits.length) % fits.length];
+    var kind = pick.kind, B = pick.B, dist = gcDistance(A, B);
 
     var span = Events.POPUP.premium - Events.POPUP.premiumMin;
     var premium = Math.min(Events.POPUP.premium,
       (Events.POPUP.premiumMin + rnd(seed ^ 0x0e05) * span) * kind.lift);
 
-    var open = win * Events.POPUP.windowMs + Math.floor(rnd(seed ^ 0x0e06) * Events.POPUP.windowMs * 0.5);
+    var open = popupOpenAt(key, win);
     var cong = congestion(t)[pairKey(A, B)] || 0;
 
+    /* Not `urgent`: the premium is the whole of the extra, so nothing that
+       rewards rush jobs is stacked on top of it. */
     return {
       id: 'p' + win, win: win, popup: true, kind: kind.id, title: kind.title, blurb: kind.blurb,
       A: A, B: B, dist: Math.round(dist), cargo: !!kind.cargo, want: wantFor(dist, !!kind.cargo),
       load: 0.62 + rnd(seed ^ 0x0e07) * 0.33, cong: cong, mult: 1 / (1 + 0.055 * cong),
       congDrop: Math.round((1 - 1 / (1 + 0.055 * cong)) * 100),
-      premium: premium, urgency: 1 + premium, urgent: true,
+      premium: premium, urgency: 1 + premium, urgent: false,
       openAt: open, expiresAt: open + Events.POPUP.lifeMs, rivalAt: Infinity, rival: ''
     };
   }
 
-  function popupFor(s, t) {
-    if (!Events.POPUP.enabled) return null;
-    var key = s.airlineId || ('local:' + s.carrier), win = popupWindowOf(t);
-    if (s.claims['p' + win] || (s.popupsDeclined || {})['p' + win]) return null;
-    var at = [];
-    s.fleet.forEach(function (a) {
-      if (!onFlight(s, a.id) && !nextUp(s, a.id)) at.push(whereIs(s, a).code);
+  /* How far a group of aircraft can take each sort of job. */
+  function popupReach(s, planes) {
+    var shed = (s.buildings && s.buildings.cargo || 1) >= 2, reach = { pax: 0, cargo: 0 };
+    planes.forEach(function (a) {
+      var ty = AC_BY_ID[a.type];
+      if (ty.seats) reach.pax = Math.max(reach.pax, ty.range);
+      if (shed && ty.cargoT >= 2) reach.cargo = Math.max(reach.cargo, ty.range);
     });
+    return reach;
+  }
+
+  /* A new pop-up leaves from an airport where an aircraft is standing ready.
+     The seed says where to start looking; the first airport with a job its
+     aircraft can fly wins. Mirrored by public.aerovia_popup(). */
+  function newPopup(s, key, win, t) {
+    var ready = s.fleet.filter(function (a) {
+      return !onFlight(s, a.id) && !nextUp(s, a.id) && a.freeAt <= t && !grounded(a);
+    });
+    var at = ready.map(function (a) { return whereIs(s, a).code; });
     at = at.filter(function (c, i) { return at.indexOf(c) === i; }).sort();
     if (!at.length) return null;
-    var pick = at[Math.floor(rnd(popupSeed(key, win) ^ 0x0e08) * at.length) % at.length];
-    var o = buildPopup(key, win, pick, s.home, t);
-    if (!o || t < o.openAt || t >= o.expiresAt) return null;
+    var start = Math.floor(rnd(popupSeed(key, win) ^ 0x0e08) * at.length) % at.length;
+    for (var i = 0; i < at.length; i++) {
+      var from = at[(start + i) % at.length];
+      var reach = popupReach(s, ready.filter(function (a) { return whereIs(s, a).code === from; }));
+      var o = buildPopup(key, win, from, s.home, t, reach);
+      if (o) return { o: o, pin: { id: o.id, from: from, reach: reach } };
+    }
+    return null;
+  }
+
+  /* The pop-up on offer right now, or null. Online stays dark until the
+     server can accept one; local play has no server to disagree with. */
+  function popupFor(s, t) {
+    if (!Events.POPUP.enabled && !(Events.POPUP.local && !s.airlineId)) return null;
+    var key = s.airlineId || ('local:' + s.carrier), win = popupWindowOf(t), id = 'p' + win;
+    if (s.claims[id] || (s.popupsDeclined || {})[id]) return null;
+    /* Not during the first session. A brand new airline is being walked
+       through its first flight; a second, better-paying offer arriving
+       mid-tutorial is a distraction, not a treat. One landed flight is
+       the signal that the first session happened. */
+    if (!flown(s)) return null;
+    var open = popupOpenAt(key, win);
+    if (t < open || t >= open + Events.POPUP.lifeMs) return null;
+    /* Once shown, it is the same job until its window ends, wherever the
+       fleet goes. What it was built from is all that has to be kept. */
+    var seen = s.popupShown, o;
+    if (seen && seen.id === id) o = buildPopup(key, win, seen.from, s.home, t, seen.reach);
+    else {
+      var made = newPopup(s, key, win, t);
+      if (!made) return null;
+      o = made.o; s.popupShown = made.pin;
+      if (!s.airlineId) save(s);
+    }
+    if (!o) return null;
     o.state = 'open';
     return o;
+  }
+
+  /* Saying no is free: nothing is charged, nothing is remembered but the
+     fact that this window's pop-up was declined, and it does not return. */
+  function declinePopup(s, o) {
+    (s.popupsDeclined || (s.popupsDeclined = {}))[o.id] = true;
+    save(s);
   }
 
   /* Revenue for flying offer `o` with aircraft type `ty`.
@@ -538,8 +614,22 @@ var Sim = (function () {
   function quote(s, o, a) {
     var ty = AC_BY_ID[a.type], at = whereIs(s, a), ferry = Math.round(gcDistance(at, o.A));
     var pay = flightPay(s, o, ty), cost = flightCost(s, ty, o.dist + ferry, a);
-    return { ac: a, ty: ty, at: at, ferry: ferry, pay: pay, cost: cost, net: pay - cost,
-             dur: (ferry + o.dist) / ty.speed * 3600000 * (1 - lotFx(s, 'weather')) + 22 * 60000 + (ferry ? FERRY_TURN : 0) };
+    var q = { ac: a, ty: ty, at: at, ferry: ferry, pay: pay, cost: cost, net: pay - cost,
+              dur: (ferry + o.dist) / ty.speed * 3600000 * (1 - lotFx(s, 'weather')) + 22 * 60000 + (ferry ? FERRY_TURN : 0) };
+    return o.popup ? popupQuote(s, o, q) : q;
+  }
+  /* A pop-up may net at most POPUP.premium more than the same leg would as
+     an ordinary board job with this aircraft. A premium on the fare alone
+     is a much bigger one on the profit, so the ceiling is put on the profit.
+     `usual` is that ordinary profit, for the card to compare with. */
+  function popupQuote(s, o, q) {
+    var plain = Object.create(o); plain.urgency = 1;
+    var base = flightPay(s, plain, q.ty);
+    var most = q.cost + Math.floor((base - q.cost) * (1 + Events.POPUP.premium));
+    q.pay = Math.min(q.pay, Math.max(base, most));        // a losing leg gets no premium at all
+    q.net = q.pay - q.cost;
+    q.usual = base - q.cost;
+    return q;
   }
   /* Why this aircraft can never take this job from where it is, or ''. */
   function unfit(s, o, a, radius) {
@@ -551,7 +641,7 @@ var Sim = (function () {
     if (o.cargo && (s.buildings.cargo || 1) < 2) return 'shed';      // the server refuses these too
     if (o.cargo && ty.cargoT < 2) return 'hold';
     if (!o.cargo && !ty.seats) return 'seats';
-    if (readyAt(s, a) > closesAt(o.id)) return 'late';              // the job is off the board before it could leave
+    if (readyAt(s, a) > closes(o)) return 'late';                 // the job is off the board before it could leave
     return '';
   }
 
@@ -1263,10 +1353,13 @@ var Sim = (function () {
     }
 
     /* 7c. drop claims on windows that have rolled past */
-    var win = windowOf(t);
+    /* Board claims are 'window:index', pop-ups 'p' and their own window. */
+    var win = windowOf(t), popWin = popupWindowOf(t), no = s.popupsDeclined || {};
     Object.keys(s.claims).forEach(function (k) {
-      if (parseInt(k, 10) < win - 2) delete s.claims[k];
+      if (k.charAt(0) === 'p' ? +k.slice(1) < popWin : parseInt(k, 10) < win - 2) delete s.claims[k];
     });
+    Object.keys(no).forEach(function (k) { if (+k.slice(1) < popWin) delete no[k]; });
+    if (s.popupShown && s.popupShown.id !== 'p' + popWin) delete s.popupShown;
 
     events = events.concat(crewRisen(s, stars, t));
     events.sort(function (a, b) { return b.at - a.at; });
@@ -1297,6 +1390,11 @@ var Sim = (function () {
      Returns the created flight, or an error string. */
   function accept(s, offer, acId) {
     if (offer.state !== 'open') return 'That job has gone.';
+    /* A pop-up in hand may be stale: the card can outlive the offer, and
+       nothing marks the object when it is taken or declined. */
+    if (offer.popup && (now() >= offer.expiresAt || s.claims[offer.id] || (s.popupsDeclined || {})[offer.id])) {
+      return 'That job has gone.';
+    }
     var ac = findAc(s, acId);
     if (!ac) return 'No such aircraft.';
     var no = unfit(s, offer, ac, MAX_FERRY);
@@ -1361,7 +1459,7 @@ var Sim = (function () {
     AI_COUNT:AI_COUNT, aiState:aiState, aiCarrier:aiCarrier,
     NPC_FLEET:NPC_FLEET, npc:npc, npcOf:npcOf, npcList:npcList, setNpcs:setNpcs, flown:flown,
     board:board, buildOffer:buildOffer, windowOf:windowOf, closesAt:closesAt, congestion:congestion, pairKey:pairKey,
-    buildPopup:buildPopup, popupFor:popupFor, popupWindowOf:popupWindowOf, popupSeed:popupSeed,
+    buildPopup:buildPopup, popupFor:popupFor, popupWindowOf:popupWindowOf, popupSeed:popupSeed, declinePopup:declinePopup,
     WINDOW_MS:WINDOW_MS, OFFERS_PER_AIRPORT:OFFERS_PER_AIRPORT, MAX_FERRY:MAX_FERRY, MIN_HOP:MIN_HOP,
     firstHops:firstHops, whereIs:whereIs, quote:quote, unfit:unfit, isFree:isFree,
     load:load, hasSave:hasSave, freshSave:freshSave, save:save, reset:reset, resolve:resolve,

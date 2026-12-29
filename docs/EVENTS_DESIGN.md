@@ -1,6 +1,6 @@
 # Aerovia — pop-up, world and alliance events
 
-Status: proposed design, 23 December 2026. Companion to [long-term airline design](LONG_TERM_AIRLINE_DESIGN.md) section E, [economy, progression and technical balance](LONG_TERM_BALANCE.md), [visual progression](COSMETIC_PROGRESSION.md) and the [community-feedback roadmap](COMMUNITY_FEEDBACK_ROADMAP.md). These are hypotheses to stage and playtest, not live content, dates or promises. Every number below is a starting candidate for simulation, chosen for Aerovia; do not copy rates from any adjacent game.
+Status: proposed design, 23 December 2026; E0 built, and E1 playable in single player only (online stays dark) as of 29 December 2026. Companion to [long-term airline design](LONG_TERM_AIRLINE_DESIGN.md) section E, [economy, progression and technical balance](LONG_TERM_BALANCE.md), [visual progression](COSMETIC_PROGRESSION.md) and the [community-feedback roadmap](COMMUNITY_FEEDBACK_ROADMAP.md). These are hypotheses to stage and playtest, not live content, dates or promises. Every number below is a starting candidate for simulation, chosen for Aerovia; do not copy rates from any adjacent game.
 
 ## Why events exist here
 
@@ -123,7 +123,7 @@ Writes remain `SECURITY DEFINER` RPCs; clients hold no write grants. The server 
 | Stage | Scope | Gate |
 | --- | --- | --- |
 | E0 **(built)** | Event calendar format, JS/SQL parity check, settlement records event id and version — no player-visible events | Parity test green; no change to any existing quote |
-| E1 | Pop-up events: two kinds, inbox surface, decline, expiry, claim idempotence | Two-tab and refresh double-claim tests; cap on payout verified in simulation |
+| E1 **(single player)** | Pop-up events: two kinds, inbox surface, decline, expiry, claim idempotence | Two-tab and refresh double-claim tests; cap on payout verified in simulation |
 | E2 | One world event end to end (parcel peak), events panel, participation tiers, event cosmetic | Measured demand shift inside caps; no board starvation; offline airlines unharmed |
 | E3 | Remaining starter events, overlap rules, previews and countdowns | Overlap resolution tested; no two events on one region |
 | E4 | Alliance events on top of shipped alliances: contribution ledger, dominance cap, participation rewards | Contribution counted once across refresh/retry; alt and collusion rules tested with multiple accounts |
@@ -131,7 +131,7 @@ Writes remain `SECURITY DEFINER` RPCs; clients hold no write grants. The server 
 
 Each stage ships behind an independent feature flag, with additive migrations and a calendar version that an older client can reject cleanly rather than mispricing.
 
-## What exists today (E0)
+## What exists today (E0, and E1 in single player)
 
 | Piece | Where |
 | --- | --- |
@@ -143,7 +143,24 @@ Each stage ships behind an independent feature flag, with additive migrations an
 | Calendar validation with no database: browser/SQL drift, caps, window length, crowding, real place names, resolver rules | `npm run test:events` ([scripts/check-events.mjs](../scripts/check-events.mjs)) |
 | Calendar parity against a live database | `npm run test:parity` ([scripts/check-parity.mjs](../scripts/check-parity.mjs)) |
 
-Pop-ups are generated but not yet bookable: the accept path has to run the same range, turnaround, funds and stand checks as an ordinary accept, and those live in `aerovia.accept_slot()`, so extending it is its own change with its own tests. Until then `Events.POPUP.enabled` is false and `popupFor()` returns nothing.
+Pop-ups can be taken in single player: one card above the board, with "Take it" and "No thanks" (`Events.POPUP.local`). Online they stay dark (`Events.POPUP.enabled` is false, and `Remote.popup()` returns nothing).
+
+### E1 rules as built
+
+- **What is offered.** Only kinds that an aircraft standing ready at the origin can fly (range, seats, or a cargo shed with a freighter). A positioning deal flies toward home or is not offered, so there is none at home. The same filter is in SQL (`0023_popup_rules.sql`).
+- **One window, one job.** Once shown, the offer keeps its airport and destination until the window ends; the save remembers what it was built from.
+- **Expiry.** It cannot be taken after it expires, nor queued on an aircraft that would only be ready afterwards.
+- **Ceiling.** It nets at most 40% more than *the same leg with the same aircraft as an ordinary board job*. This is a narrower reading than "the best comparable exchange offer within reach": it does not move while the card is on screen. The premium is not treated as a rush job, so the charter focus adds nothing on top. A leg that loses money as an ordinary job gets no premium.
+- **World events.** Pop-ups are exempt: a boom or a strike neither raises nor lowers one.
+
+### Not built yet
+
+- The operations inbox and the list of missed pop-ups.
+- Remembering a declined *kind*: only that window's offer stays away.
+- The countdown in game units (it shows real time only).
+- The airport invitation kind.
+- Two tabs on one local save are not protected against each other.
+- Online: an accept function that claims into `popup_claims` and releases it on cancel, the same pinned origin and profit ceiling on the server, and a client that shows only what `aerovia_popup()` returns. That function also takes a caller-chosen time, which should go before it is used.
 
 The five starter events are shipped as **drafts** (`live: false`). The resolver returns the neutral result for every airport at every instant, so no quote in the game moves; the format is nevertheless exercised by real data rather than by a hypothetical. Provenance is stamped by a trigger on `flights` rather than by editing the six accept functions spread across five migrations, so no existing pricing path changes. Making an entry live is a separate decision with its own gate, and `check-events.mjs` asserts that none is live while the project is at E0 — that assertion is the thing to delete when E2 ships.
 

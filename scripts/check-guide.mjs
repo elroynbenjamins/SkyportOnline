@@ -15,7 +15,7 @@ const node = id => {
 const ctx = vm.createContext({ Date: TestDate, localStorage: {
   getItem: k => memory.get(k) || null, setItem: (k,v) => memory.set(k,v), removeItem: k => memory.delete(k)
 }, document: { getElementById: node, querySelector: () => null }, console });
-for (const name of ['data', 'sim', 'net', 'guide']) {
+for (const name of ['data', 'events', 'sim', 'net', 'guide']) {
   vm.runInContext(fs.readFileSync(path.join(root, 'src', name+'.js'), 'utf8'), ctx);
 }
 const { Guide, Sim, Store } = ctx;

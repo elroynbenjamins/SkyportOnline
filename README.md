@@ -129,6 +129,7 @@ supabase/migrations/
   0020_events.sql          the event calendar (every entry still a draft)
   0021_popups.sql          pop-up events, the server side of the generator
   0022_signed_in_only_again.sql    what 0015 does, once more, for everything added since
+  0023_popup_rules.sql             pop-ups only of kinds the standing aircraft can fly
 ```
 
 ## The three things worth stealing

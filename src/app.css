@@ -142,6 +142,16 @@ h1,h2,h3{line-height:1.2; letter-spacing:-.015em; text-wrap:balance}
 .soon .fuse i{background:var(--bad)}
 .job.gone{opacity:.55} .job.gone .fuse,.job.no .fuse{display:none}
 .job.no .sign{background:var(--tint); color:var(--ink-2)}
+/* ---------- pop-up event: one offer, quietly, above the board ---------- */
+.popup{display:grid; gap:6px; padding:14px 20px 16px; border-bottom:1px solid var(--line); background:var(--lit)}
+.popup-tag{display:flex; gap:10px; align-items:baseline; font-size:13px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:var(--good)}
+.popup-tag span+span{margin-left:auto; color:var(--ink-3); font-weight:700; letter-spacing:0; text-transform:none}
+.popup h3{font-size:17px; font-weight:800}
+.popup-blurb,.popup-facts{font-size:14px; color:var(--ink-2)}
+.popup-act{display:flex; gap:10px; align-items:center; margin-top:4px}
+.popup-act b{font-size:19px; font-weight:800; color:var(--good); margin-right:auto}
+.popup-act b.bad{color:var(--bad)}
+.popup-act .quiet{font-weight:700; color:var(--ink-2); padding:9px 10px}
 .none{padding:34px 28px; text-align:center; display:grid; gap:12px; justify-items:center}
 .none h3{font-size:18px} .none p{color:var(--ink-2)}
 .more{display:block; width:100%; padding:16px; text-align:center; font-weight:700; color:var(--ink-2); border-top:1px solid var(--line)}

@@ -65,6 +65,15 @@
       <button data-sort="time">Flight time</button><button data-sort="ready">Aircraft</button><button data-sort="close">Closes in</button>
       <button data-sort="rate" class="c-rate">Per minute</button><button data-sort="net">Profit</button><span></span>
     </div>
+    <div class="popup" id="popup" role="group" aria-label="Offer just in" hidden>
+      <p class="popup-tag"><span id="popupKind"></span><span id="popupLeft"></span></p>
+      <h3 id="popupWhere"></h3>
+      <p class="popup-blurb" id="popupBlurb"></p>
+      <p class="popup-facts" id="popupFacts"></p>
+      <div class="popup-act"><b id="popupNet"></b>
+        <button class="btn" id="popupFly">Take it</button>
+        <button class="quiet" id="popupNo">No thanks</button></div>
+    </div>
     <div id="jobList"></div>
     <div class="none" id="jobNone" hidden><h3 id="jobNoneHead"></h3><p id="jobNoneTxt"></p><button class="btn" id="jobWider">Look further away</button></div>
     <button class="more" id="jobLocked" hidden></button>

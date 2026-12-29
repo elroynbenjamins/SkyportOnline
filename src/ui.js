@@ -263,7 +263,7 @@ var UI = (function () {
       g.strokeStyle = up ? 'rgba(12,154,102,.6)' : 'rgba(190,60,60,.55)';
       g.fillStyle = up ? 'rgba(12,154,102,.06)' : 'rgba(190,60,60,.06)';
       g.fill(); g.stroke(); g.setLineDash([]);
-      if (r > 26 && map.room(x - 40, y - 20, 80)) tag(g, x, y - 20, e.kind.name, up ? GREEN : '#be3c3c', '#fff');
+      if (r > 26 && map.room(x - 40, y - 20, 80)) tag(g, x, y - 20, e.kind.name, up ? '#0c9a66' : '#be3c3c', '#fff');
       hits.push({ x: x, y: y - 20, kind: 'event', e: e });     // the sign, not the airport under it
     });
     var oldest = Math.floor(t / Sim.EVENT_STEP) - Sim.EVENT_LIVE;        // rings of events that are over
@@ -872,6 +872,10 @@ var UI = (function () {
     put(el('acLeft'), f ? 'Lands in ' + wait(f.arriveAt - t) : a.freeAt > t ? 'Ready in ' + wait(a.freeAt - t) : Sim.grounded(a) ? 'It cannot take a job like this' : 'Waiting for a job');
     el('acBar').style.width = (f ? Sim.flightPos(f, t).whole * 100 : Sim.inCare(a) ? (t - a.careAt) / (a.freeAt - a.careAt) * 100 : a.freeAt > t ? Math.max(0, Math.min(100, (1 - (a.freeAt - t) / turn) * 100)) : 100).toFixed(1) + '%';
   }
+  /* ---- what kind of airline this is ----
+     Not a building and not an unlock: one trade, chosen once for free and
+     chargeable to undo, that makes the same board worth a different amount
+     to you than to the airline next door. */
   function fxWord(k) {
     return k === 'short' ? 'Under ' + Prefs.dist(SHORT_KM) : k === 'long' ? Prefs.dist(LONG_KM) + ' and over'
       : { pax: 'Passenger jobs', cargo: 'Freight jobs', rush: 'Rush jobs', all: 'Every job', xp: 'Experience from flying' }[k];
@@ -1044,11 +1048,12 @@ var UI = (function () {
     if (!events.length || gapMs < 25000) return;
     var cared = events.filter(function (e) { return e.kind === 'service'; });
     var earned = events.reduce(function (s, e) { return s + (e.amount || 0); }, 0);
+    /* online one line stands for several flights */
     var count = function (list) { return list.reduce(function (s, e) { return s + (e.n || 1); }, 0); };
     var paid = -cared.reduce(function (s, e) { return s + e.amount; }, 0); cared = count(cared);
+    var risen = events.filter(function (e) { return e.kind === 'crew'; });
     events = events.filter(function (e) { return e.kind === 'landed'; });
     var auto = count(events.filter(function (e) { return e.by === 'scheduler'; })), flown = count(events);
-    var risen = events.filter(function (e) { return e.kind === 'crew'; });
     el('cuBody').innerHTML = '<p class="big' + (earned < 0 ? '' : ' good') + '">' + money(earned) + '</p><p>' + flown + (flown === 1 ? ' flight' : ' flights') +
       (auto && auto === flown ? ' planned by your schedulers' : '') + ' landed while you were away' + (auto && auto < flown ? ', ' + auto + ' of them planned by your schedulers' : '') + '.</p>' +
       (cared ? '<p>' + (auto ? 'They also' : 'Your schedulers') + ' had ' + (cared === 1 ? 'one aircraft' : cared + ' aircraft') + ' serviced, for ' + money(paid) + '.</p>' : '') +

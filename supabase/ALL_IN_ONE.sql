@@ -3955,3 +3955,1670 @@ end $$;
 
 revoke execute on function aerovia.sched_pick(uuid, text, numeric, text, bigint, int, int), aerovia.real_at(bigint)
   from public, anon, authenticated;
+
+-- >>>>>>>>>>>>>>>>>>>> 0017_surface_access.sql <<<<<<<<<<<<<<<<<<<<
+-- =====================================================================
+-- 0017_surface_access.sql — getting to the airport from the ground.
+--
+-- Adds the bus and coach station beside the train station, and makes the
+-- two of them share one capped bonus instead of stacking without limit.
+-- Run it after 0016. Safe to run twice. Prices, gates and effects mirror
+-- LOT_BUILDINGS, SURFACE_CAP and SURFACE_LOTS in src/data.js;
+-- check-parity.mjs compares every one.
+-- =====================================================================
+
+alter table aerovia.lots drop constraint if exists lots_building_check;
+alter table aerovia.lots add constraint lots_building_check
+  check (building in ('solar','mail','shops','school','weather','hotel','cold','bus','rail'));
+
+create or replace function aerovia.lot_cost(p_building text, p_level int) returns bigint
+  language sql immutable parallel safe as $$ select (case p_building
+    when 'solar' then array[3500000,16000000,52000000]
+    when 'mail' then array[6000000,24000000,80000000]
+    when 'shops' then array[8000000,32000000,110000000]
+    when 'school' then array[7000000,28000000,90000000]
+    when 'weather' then array[11000000,42000000,140000000]
+    when 'hotel' then array[15000000,56000000,170000000]
+    when 'cold' then array[13000000,48000000,150000000]
+    when 'bus' then array[9000000,33000000,100000000]
+    when 'rail' then array[40000000,130000000,350000000]
+  end)[p_level]::bigint $$;
+create or replace function aerovia.lot_gate(p_building text, p_level int) returns int
+  language sql immutable parallel safe as $$ select (case p_building
+    when 'solar' then array[2,6,10]
+    when 'mail' then array[3,7,11]
+    when 'shops' then array[4,8,12]
+    when 'school' then array[5,9,13]
+    when 'weather' then array[6,10,14]
+    when 'hotel' then array[7,11,15]
+    when 'cold' then array[8,12,16]
+    when 'bus' then array[5,9,13]
+    when 'rail' then array[12,16,20]
+  end)[p_level]::int $$;
+create or replace function aerovia.lot_effect(p_building text, p_level int) returns numeric
+  language sql immutable parallel safe as $$ select (case p_building
+    when 'solar' then array[0.25::numeric,0.45::numeric,0.65::numeric]
+    when 'mail' then array[250::numeric,600::numeric,1200::numeric]
+    when 'shops' then array[0.08::numeric,0.14::numeric,0.2::numeric]
+    when 'school' then array[0.1::numeric,0.2::numeric,0.3::numeric]
+    when 'weather' then array[0.04::numeric,0.07::numeric,0.1::numeric]
+    when 'hotel' then array[8000::numeric,20000::numeric,45000::numeric]
+    when 'cold' then array[0.1::numeric,0.18::numeric,0.26::numeric]
+    when 'bus' then array[0.02::numeric,0.035::numeric,0.05::numeric]
+    when 'rail' then array[0.04::numeric,0.07::numeric,0.11::numeric]
+  end)[p_level] $$;
+create or replace function aerovia.lot_name(p_building text) returns text
+  language sql immutable parallel safe as $$ select case p_building
+    when 'solar' then 'solar field'
+    when 'mail' then 'air mail office'
+    when 'shops' then 'shops and cafés'
+    when 'school' then 'flight academy'
+    when 'weather' then 'weather station'
+    when 'hotel' then 'airport hotel'
+    when 'cold' then 'cold store'
+    when 'bus' then 'bus and coach station'
+    when 'rail' then 'train station'
+  end $$;
+
+-- ---------- surface access: two ways to the same door, one capped bonus ----------
+create or replace function aerovia.surface_cap() returns numeric
+  language sql immutable parallel safe as $$ select 0.15::numeric $$;
+create or replace function aerovia.surface_fx(p_airline uuid) returns numeric
+  language sql stable set search_path = aerovia, public as $$
+  select least(aerovia.surface_cap(),
+               aerovia.lot_fx(p_airline, 'bus') + aerovia.lot_fx(p_airline, 'rail')) $$;
+
+create or replace function aerovia.lot_pay(p_pay bigint, p_airline uuid, p_cargo boolean, p_home boolean) returns bigint
+  language sql stable set search_path = aerovia, public as $$
+  select case when p_cargo
+    then round(p_pay * (1 + case when p_home then aerovia.lot_fx(p_airline, 'cold') else 0 end))
+    else round(p_pay * (1 + aerovia.surface_fx(p_airline)
+                          + case when p_home then aerovia.lot_fx(p_airline, 'shops') else 0 end))
+         + aerovia.lot_fx(p_airline, 'mail') * 100
+  end::bigint $$;
+
+-- >>>>>>>>>>>>>>>>>>>> 0018_personnel.sql <<<<<<<<<<<<<<<<<<<<
+-- =====================================================================
+-- 0018_personnel.sql — pilots, cabin crew and mechanics.
+--
+-- Run it after 0017. Safe to run twice. Mirrors CREW_* in src/data.js and
+-- the personnel section of src/sim.js; check-parity.mjs compares the two
+-- so the six people the page offers are the six this file hires.
+--
+-- Nobody here changes a fare, a cost, a flight time or an XP number. The
+-- server stores who works for you, what they have learnt and where they
+-- are; settle() adds their experience when a flight lands. What they may
+-- affect later, and by how much, is in docs/PERSONNEL.md.
+-- =====================================================================
+
+create table if not exists aerovia.crew (
+  id             uuid primary key default gen_random_uuid(),
+  airline_id     uuid not null references aerovia.airlines on delete cascade,
+  role           text not null check (role in ('pilot','cabin','mech')),
+  name           text not null,
+  age            int  not null check (age between 18 and 70),
+  xp             int  not null default 0 check (xp >= 0),
+  legs           int  not null default 0,
+  aircraft_id    uuid references aerovia.aircraft on delete set null,
+  training_until timestamptz,
+  course         text,
+  candidate_id   text,                       -- which of the six they were
+  courses_done   text[] not null default '{}',   -- each course once; money buys a head start, not a career
+  hired_at       timestamptz not null default now(),
+  left_at        timestamptz                 -- let go; the row stays for the board
+);
+create index if not exists crew_mine_idx on aerovia.crew (airline_id) where left_at is null;
+-- one pilot and one cabin crew to an aircraft
+create unique index if not exists crew_seat_idx on aerovia.crew (aircraft_id, role)
+  where aircraft_id is not null and left_at is null;
+alter table aerovia.crew enable row level security;
+drop policy if exists crew_own on aerovia.crew;
+create policy crew_own on aerovia.crew for select to authenticated using (airline_id = aerovia.my_airline());
+
+alter table aerovia.crew add column if not exists courses_done text[] not null default '{}';
+alter table aerovia.ledger drop constraint if exists ledger_kind_check;
+alter table aerovia.ledger add constraint ledger_kind_check
+  check (kind in ('flight','purchase','upgrade','grant','lot','rent','refund','contract','service','sale','crew'));
+
+-- ---------- the numbers, mirrored from src/data.js ----------
+create or replace function aerovia.crew_gate() returns int language sql immutable parallel safe as $$ select 3 $$;
+create or replace function aerovia.crew_pool() returns int language sql immutable parallel safe as $$ select 6 $$;
+create or replace function aerovia.crew_window_ms() returns bigint language sql immutable parallel safe as $$ select 43200000::bigint $$;
+create or replace function aerovia.crew_star_xp(p_star int) returns int
+  language sql immutable parallel safe as $$ select (array[0, 180, 600, 1500, 3200])[p_star] $$;
+create or replace function aerovia.crew_role(p_n int) returns text
+  language sql immutable parallel safe as $$ select (array['pilot','cabin','mech'])[p_n + 1] $$;
+create or replace function aerovia.crew_names() returns int language sql immutable parallel safe as $$ select 48 $$;
+create or replace function aerovia.crew_first(p_n int) returns text
+  language sql immutable parallel safe as $$ select (array[
+    'Lena','Tomas','Ines','Mikko','Sanne','Bram','Nadia','Otto','Clara','Yusuf','Hanne','Pieter',
+    'Elif','Johan','Maja','Ravi','Sofie','Lars','Amara','Niels','Greta','Milan','Aisha','Stefan',
+    'Rosa','Kasper','Noor','Viktor','Edda','Joaquin','Fenna','Dmitri','Keiko','Samir','Thandi','Mateo',
+    'Anouk','Hiro','Priya','Luka','Zara','Emeka','Camila','Jonas','Mei','Andrés','Freya','Omar'])[p_n + 1] $$;
+create or replace function aerovia.crew_last(p_n int) returns text
+  language sql immutable parallel safe as $$ select (array[
+    'Hartog','Vermeer','Lindqvist','Okonkwo','Bakker','Ferreira','Novak','Laurens','Haddad','Mertens',
+    'Sorokin','Delacroix','Visser','Kowalski','Rinaldi','Nyman','Abebe','Castellano','Dahl','Petrov',
+    'Moreau','Jansen','Varga','Oosten','Leclerc','Weiss','Serrano','Tamm','Boateng','Rijkaard',
+    'Halvorsen','Marchetti','Nakamura','Costa','Mwangi','Adeyemi','Kaur','Tanaka','Silva','Okafor',
+    'Berg','Duarte','Fontaine','Iversen','Mahmoud','Reyes','Svensson','Lindholm'])[p_n + 1] $$;
+create or replace function aerovia.crew_course(p_id text, p_what text) returns numeric
+  language sql immutable parallel safe as $$ select (case p_what
+    when 'hours' then (case p_id when 'refresh' then 6     when 'rating' then 20    when 'command' then 48 end)
+    when 'cost'  then (case p_id when 'refresh' then 4000  when 'rating' then 18000 when 'command' then 65000 end)
+    when 'xp'    then (case p_id when 'refresh' then 140   when 'rating' then 460   when 'command' then 1150 end)
+    when 'star'  then (case p_id when 'refresh' then 1     when 'rating' then 2     when 'command' then 3 end)
+  end)::numeric $$;
+create or replace function aerovia.crew_course_name(p_id text, p_role text) returns text
+  language sql immutable parallel safe as $$ select case p_id
+    when 'refresh' then (case p_role when 'pilot' then 'Simulator refresher' when 'cabin' then 'Service refresher' else 'Toolroom refresher' end)
+    when 'rating'  then (case p_role when 'pilot' then 'Type rating'         when 'cabin' then 'Purser course'      else 'Avionics course' end)
+    when 'command' then (case p_role when 'pilot' then 'Command course'      when 'cabin' then 'Cabin manager course' else 'Chief engineer course' end)
+  end $$;
+drop function if exists aerovia.crew_course_name(text);
+create or replace function aerovia.crew_stars(p_xp int) returns int language sql immutable parallel safe as $$
+  select coalesce((select max(i) from generate_series(1, 5) i where p_xp >= aerovia.crew_star_xp(i)), 1) $$;
+
+-- ---------- who is looking for work ----------
+-- Same formula as candidate() in src/sim.js: the six in a window have six
+-- different names because the steps 5 and 7 are prime to the two lists.
+create or replace function aerovia.candidate(p_window bigint, p_idx int)
+returns table (candidate_id text, role text, name text, age int, xp int)
+language plpgsql stable parallel safe set search_path = aerovia, public as $$
+declare seed bigint; v_star int; n int := aerovia.crew_names();
+begin
+  seed   := aerovia.h2(p_window, p_idx + 1);
+  v_star := 1 + floor(aerovia.rnd(aerovia.h2(seed, 7)) * 3)::int;
+  return query select
+    p_window || ':' || p_idx,
+    aerovia.crew_role(p_idx % 3),
+    aerovia.crew_first(((aerovia.h2(p_window, 3) + p_idx * 5) % n)::int) || ' ' ||
+    aerovia.crew_last(((aerovia.h2(p_window, 5) + p_idx * 7) % n)::int),
+    (23 + (v_star - 1) * 6 + aerovia.h2(seed, 13) % 16)::int,
+    aerovia.crew_star_xp(v_star);
+end $$;
+
+create or replace function aerovia.crew_cap(p_airline uuid, p_role text) returns int
+language sql stable set search_path = aerovia, public as $$
+  select case when p_role = 'mech'
+    then coalesce((select level from aerovia.buildings where airline_id = p_airline and building = 'hangar'), 1) + 1
+    else (select count(*) from aerovia.aircraft where airline_id = p_airline and sold_at is null)::int + 2 end $$;
+
+-- ---------- hiring, rostering, training ----------
+create or replace function public.aerovia_hire(p_id text)
+returns void language plpgsql security definer set search_path = aerovia, public as $$
+declare a_id uuid := aerovia.my_airline(); al record; c record; win bigint; i int;
+begin
+  if a_id is null then raise exception 'No airline for this account.' using errcode = '28000'; end if;
+  select * into al from aerovia.airlines where id = a_id for update;
+  if aerovia.level_of(al.xp) < aerovia.crew_gate() then
+    raise exception 'You can take people on from level %.', aerovia.crew_gate() using errcode = 'P0001';
+  end if;
+  if p_id is null or p_id !~ '^\d{1,9}:\d$' then raise exception 'No such person.' using errcode = 'P0001'; end if;
+  win := split_part(p_id, ':', 1)::bigint; i := split_part(p_id, ':', 2)::int;
+  if win <> floor(aerovia.game_ms() / aerovia.crew_window_ms()) or i >= aerovia.crew_pool() then
+    raise exception 'They have taken another job.' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from aerovia.crew k where k.airline_id = a_id and k.candidate_id = p_id) then
+    raise exception 'They have taken another job.' using errcode = 'P0001';
+  end if;
+  select * into c from aerovia.candidate(win, i);
+  if (select count(*) from aerovia.crew k where k.airline_id = a_id and k.role = c.role and k.left_at is null)
+       >= aerovia.crew_cap(a_id, c.role) then
+    raise exception 'There is no room for another one just now.' using errcode = 'P0001';
+  end if;
+  insert into aerovia.crew (airline_id, role, name, age, xp, candidate_id)
+       values (a_id, c.role, c.name, c.age, c.xp, p_id);
+end $$;
+
+-- The roster is locked from the moment a flight is booked until it lands.
+create or replace function aerovia.crew_locked(p_aircraft uuid) returns boolean
+language sql stable set search_path = aerovia, public as $$
+  select exists (select 1 from aerovia.flights f where f.aircraft_id = p_aircraft and not f.settled) $$;
+
+create or replace function public.aerovia_crew_assign(p_crew uuid, p_aircraft uuid)
+returns void language plpgsql security definer set search_path = aerovia, public as $$
+declare a_id uuid := aerovia.my_airline(); k record;
+begin
+  if a_id is null then raise exception 'No airline for this account.' using errcode = '28000'; end if;
+  perform aerovia.settle();
+  select * into k from aerovia.crew where id = p_crew and airline_id = a_id and left_at is null;
+  if not found then raise exception 'No such person.' using errcode = 'P0001'; end if;
+  if k.role = 'mech' then raise exception 'Mechanics look after the whole fleet from your hangar.' using errcode = 'P0001'; end if;
+  if k.training_until is not null then raise exception '% is away on a course.', k.name using errcode = 'P0001'; end if;
+  if k.aircraft_id is not null and aerovia.crew_locked(k.aircraft_id) then
+    raise exception '% is rostered until that aircraft lands.', k.name using errcode = 'P0001';
+  end if;
+  if p_aircraft is null then
+    update aerovia.crew set aircraft_id = null where id = k.id;
+    return;
+  end if;
+  if not exists (select 1 from aerovia.aircraft where id = p_aircraft and airline_id = a_id and sold_at is null) then
+    raise exception 'No such aircraft.' using errcode = 'P0001';
+  end if;
+  if aerovia.crew_locked(p_aircraft) then
+    raise exception 'That aircraft has a flight booked. Change its roster once it is back.' using errcode = 'P0001';
+  end if;
+  update aerovia.crew set aircraft_id = null
+   where airline_id = a_id and aircraft_id = p_aircraft and role = k.role and left_at is null;
+  update aerovia.crew set aircraft_id = p_aircraft where id = k.id;
+end $$;
+
+create or replace function public.aerovia_crew_train(p_crew uuid, p_course text)
+returns void language plpgsql security definer set search_path = aerovia, public as $$
+declare a_id uuid := aerovia.my_airline(); k record; v_cost bigint; v_hours numeric; al record;
+begin
+  if a_id is null then raise exception 'No airline for this account.' using errcode = '28000'; end if;
+  perform aerovia.settle();
+  if p_course is null or aerovia.crew_course(p_course, 'hours') is null then
+    raise exception 'No such course.' using errcode = 'P0001';
+  end if;
+  select * into al from aerovia.airlines where id = a_id for update;
+  select * into k from aerovia.crew where id = p_crew and airline_id = a_id and left_at is null;
+  if not found then raise exception 'No such person.' using errcode = 'P0001'; end if;
+  if k.training_until is not null then raise exception '% is already on a course.', k.name using errcode = 'P0001'; end if;
+  if p_course = any (k.courses_done) then raise exception '% has taken that course.', k.name using errcode = 'P0001'; end if;
+  if aerovia.crew_stars(k.xp) < aerovia.crew_course(p_course, 'star')::int then
+    raise exception 'That course is for % stars and up.', aerovia.crew_course(p_course, 'star')::int using errcode = 'P0001';
+  end if;
+  if aerovia.crew_stars(k.xp) >= 5 then raise exception '% has nothing left to learn here.', k.name using errcode = 'P0001'; end if;
+  if k.aircraft_id is not null and aerovia.crew_locked(k.aircraft_id) then
+    raise exception '% cannot leave while that aircraft is flying.', k.name using errcode = 'P0001';
+  end if;
+  v_cost  := (aerovia.crew_course(p_course, 'cost') * 100)::bigint;
+  v_hours := aerovia.crew_course(p_course, 'hours');
+  if al.cash < v_cost then raise exception 'Not enough cash.' using errcode = 'P0001'; end if;
+  update aerovia.airlines set cash = cash - v_cost where id = a_id;
+  update aerovia.crew
+     set aircraft_id = null, course = p_course,
+         training_until = now() + (v_hours::double precision * interval '1 hour') / aerovia.time_scale()
+   where id = k.id;
+  insert into aerovia.ledger (airline_id, at, kind, amount, note)
+       values (a_id, now(), 'crew', -v_cost, aerovia.crew_course_name(p_course, k.role) || ' for ' || k.name);
+end $$;
+
+create or replace function public.aerovia_crew_release(p_crew uuid)
+returns void language plpgsql security definer set search_path = aerovia, public as $$
+declare a_id uuid := aerovia.my_airline(); k record;
+begin
+  if a_id is null then raise exception 'No airline for this account.' using errcode = '28000'; end if;
+  perform aerovia.settle();
+  select * into k from aerovia.crew where id = p_crew and airline_id = a_id and left_at is null;
+  if not found then raise exception 'No such person.' using errcode = 'P0001'; end if;
+  if k.training_until is not null then raise exception '% is away on a course you paid for.', k.name using errcode = 'P0001'; end if;
+  if k.aircraft_id is not null and aerovia.crew_locked(k.aircraft_id) then
+    raise exception '% is rostered until that aircraft lands.', k.name using errcode = 'P0001';
+  end if;
+  update aerovia.crew set left_at = now(), aircraft_id = null where id = k.id;
+end $$;
+
+grant execute on function public.aerovia_hire(text), public.aerovia_crew_assign(uuid, uuid),
+                         public.aerovia_crew_train(uuid, text), public.aerovia_crew_release(uuid) to anon, authenticated;
+
+-- ---------- somebody for every aircraft that has nobody ----------
+-- At founding, and once for the fleets that existed before this file.
+create or replace function aerovia.staff_up(p_airline uuid) returns void
+language plpgsql security definer set search_path = aerovia, public as $$
+declare ac record; r text; n int := 0; seed bigint; i int;
+begin
+  for ac in select a.id from aerovia.aircraft a where a.airline_id = p_airline and a.sold_at is null order by a.reg loop
+    i := 0;
+    foreach r in array array['pilot','cabin'] loop
+      if not exists (select 1 from aerovia.crew k
+                      where k.aircraft_id = ac.id and k.role = r and k.left_at is null) then
+        seed := aerovia.h2(aerovia.h32(n * 7 + 101), n + i + 1);
+        insert into aerovia.crew (airline_id, role, name, age, xp, aircraft_id)
+             values (p_airline, r,
+                     aerovia.crew_first(((aerovia.h2(seed, 11) + i * 5) % aerovia.crew_names())::int) || ' ' ||
+                     aerovia.crew_last(((aerovia.h2(seed, 29) + i * 7) % aerovia.crew_names())::int),
+                     (29 + aerovia.h2(seed, 17 + i) % 16)::int, aerovia.crew_star_xp(2), ac.id);
+      end if;
+      i := i + 1;
+    end loop;
+    n := n + 1;
+  end loop;
+end $$;
+revoke execute on function aerovia.staff_up(uuid) from public, anon, authenticated;
+
+do $$
+declare a record;
+begin
+  for a in select id from aerovia.airlines loop perform aerovia.staff_up(a.id); end loop;
+end $$;
+
+-- A newly founded airline gets a crew for its first aircraft the same way.
+create or replace function aerovia.crew_for_new_aircraft() returns trigger
+language plpgsql security definer set search_path = aerovia, public as $$
+begin
+  if (select count(*) from aerovia.aircraft where airline_id = new.airline_id) = 1 then
+    perform aerovia.staff_up(new.airline_id);
+  end if;
+  return new;
+end $$;
+drop trigger if exists crew_first_aircraft on aerovia.aircraft;
+create trigger crew_first_aircraft after insert on aerovia.aircraft
+  for each row execute function aerovia.crew_for_new_aircraft();
+
+-- ---------- settle: experience, and courses that have ended ----------
+create or replace function aerovia.settle()
+returns table (landed int, earned bigint, by_scheduler int)
+language plpgsql security definer set search_path = aerovia, public as $$
+declare
+  a_id     uuid := aerovia.my_airline();
+  v_landed int := 0; v_earned bigint := 0; v_sched int := 0;
+  f        record; c record;
+  b_hangar int; b_office int; b_fuel int; b_cargo int;
+  floor_t  timestamptz := now() - (interval '48 hours' / aerovia.time_scale());
+  v_seats  int; v_comm numeric; v_home text; v_cash bigint;
+  ac record; p record; q record;
+  v_round  int := 0; v_planned int := 0; v_did boolean; v_end timestamptz; v_ms bigint;
+  v_cared  int := 0; v_care_cost bigint := 0;
+begin
+  if a_id is null then raise exception 'No airline for this account.' using errcode = '28000'; end if;
+  -- one at a time per airline, or two tabs could land the same flight twice
+  perform 1 from aerovia.airlines where id = a_id for update;
+
+  select level into b_hangar from aerovia.buildings where airline_id = a_id and building = 'hangar';
+  select level into b_office from aerovia.buildings where airline_id = a_id and building = 'office';
+  select level into b_fuel   from aerovia.buildings where airline_id = a_id and building = 'fuel';
+  select level into b_cargo  from aerovia.buildings where airline_id = a_id and building = 'cargo';
+  select home into v_home from aerovia.airlines where id = a_id;
+  v_seats := aerovia.scheduler_seats(coalesce(b_office, 1));
+  v_comm  := aerovia.commission(coalesce(b_office, 1));
+
+  -- courses end because their end time has passed, not because anything ran
+  update aerovia.crew
+     set xp = xp + aerovia.crew_course(course, 'xp')::int, training_until = null, course = null,
+         courses_done = courses_done || course
+   where airline_id = a_id and training_until is not null and training_until <= now();
+
+  -- Land what has landed, let the schedulers plan, land that, and go round
+  -- until nothing changes. Mirrors resolve() in sim.js.
+  loop
+
+  for f in select * from aerovia.flights
+            where airline_id = a_id and not settled and arrive_at <= now()
+            order by arrive_at loop
+    update aerovia.flights set settled = true where id = f.id;
+    update aerovia.airlines
+       set cash = cash + (f.pay - f.cost - f.fee),
+           xp   = xp + aerovia.flight_xp(f.dist_km, a_id)
+     where id = a_id;
+    update aerovia.aircraft
+       set free_at = f.arrive_at + aerovia.turnaround(coalesce(b_hangar,1)),
+           at_code = f.to_code
+     where id = f.aircraft_id;
+    insert into aerovia.ledger (airline_id, at, kind, amount, note)
+         values (a_id, f.arrive_at, 'flight', f.pay - f.cost - f.fee,
+                 f.from_code || '→' || f.to_code);
+    -- the two on board learnt from the leg; the mechanics from turning it round
+    update aerovia.crew
+       set xp = xp + case when role = 'mech' then 3 else greatest(6, round(f.dist_km / 12.0)::int) end,
+           legs = legs + case when role = 'mech' then 0 else 1 end
+     where airline_id = a_id and left_at is null and training_until is null
+       and (role = 'mech' or aircraft_id = f.aircraft_id);
+    if f.contract_id is not null then
+      update aerovia.contracts k set done = done + 1
+       where k.airline_id = a_id and k.contract_id = f.contract_id and k.state = 'open' returning * into c;
+      if found and c.done >= aerovia.contract_tier(c.tier, 'legs') then
+        update aerovia.contracts k set state = 'done' where k.airline_id = a_id and k.contract_id = c.contract_id;
+        update aerovia.airlines set cash = cash + c.bonus,
+               xp = xp + round(aerovia.contract_tier(c.tier, 'legs') * aerovia.flight_xp(c.dist_km, a_id) / 2.0)::int where id = a_id;
+        insert into aerovia.ledger (airline_id, at, kind, amount, note)
+             values (a_id, f.arrive_at, 'contract', c.bonus, 'Finished a contract with ' || aerovia.client_name(c.client));
+        perform aerovia.add_rep(a_id, c.client, aerovia.contract_tier(c.tier, 'rep')::int);
+      end if;
+    end if;
+    v_landed := v_landed + 1;
+    v_earned := v_earned + (f.pay - f.cost - f.fee);
+    if f.flown_by = 'scheduler' then v_sched := v_sched + 1; end if;
+  end loop;
+
+
+  -- Catch-up reaches 48 game hours back and no further, or an aircraft idle
+  -- for a month returns an unbounded pile of money on the next visit.
+  update aerovia.aircraft set free_at = floor_t
+   where airline_id = a_id and free_at < floor_t
+     and not exists (select 1 from aerovia.flights x where x.aircraft_id = aircraft.id and not x.settled);
+
+  exit when v_seats = 0 or v_round >= 300 or v_planned >= 120;
+  v_round := v_round + 1; v_did := false;
+
+  -- the schedulers: one aircraft a seat each round, the one free longest first
+  for ac in select a.* from aerovia.aircraft a
+             where a.airline_id = a_id and a.sold_at is null and a.free_at < now()
+               and not exists (select 1 from aerovia.flights x where x.aircraft_id = a.id and not x.settled)
+             order by a.free_at, a.reg limit v_seats loop
+    -- no flight is shorter than 22 game minutes: nothing to plan in a gap that small
+    if ac.free_at > now() - interval '1320 seconds' / aerovia.time_scale() then
+      update aerovia.aircraft set free_at = now() where id = ac.id;
+      continue;
+    end if;
+
+    -- they send it to the hangar in time: at home sooner than elsewhere
+    if ac.cond < 30 or (ac.at_code = v_home and ac.cond < 60) then
+      select * into q from aerovia.care_quote(ac.type_id, ac.cond, ac.at_code, v_home, coalesce(b_hangar, 1));
+      select cash into v_cash from aerovia.airlines where id = a_id;
+      if v_cash >= q.cost or ac.cond < 15 then
+        update aerovia.airlines set cash = cash - q.cost where id = a_id;
+        update aerovia.aircraft set cond = 100, care_at = ac.free_at, free_at = ac.free_at + q.dur where id = ac.id;
+        insert into aerovia.ledger (airline_id, at, kind, amount, note)
+             values (a_id, ac.free_at, 'service', -q.cost,
+                     ac.reg || ' in ' || (select city from aerovia.airports where code = ac.at_code));
+        v_cared := v_cared + 1; v_care_cost := v_care_cost + q.cost;
+        v_did := true;
+        continue;
+      end if;
+    end if;
+
+    -- the best job it could have taken where it stands, at the moment it came free
+    v_ms := aerovia.game_ms(ac.free_at); v_end := null;
+    for p in select * from aerovia.sched_pick(a_id, ac.type_id, ac.cond, ac.at_code, v_ms, coalesce(b_fuel, 1), coalesce(b_cargo, 1)) loop
+      v_end := ac.free_at + p.dur_s * interval '1 second' / aerovia.time_scale();
+      exit when v_end > now();                              -- still in the air now: left for the player
+      insert into aerovia.slot_claims (offer_id, airline_id) values (p.offer_id, a_id) on conflict do nothing;
+      if not found then v_end := null; continue; end if;    -- somebody else was first: the next best
+      insert into aerovia.flights (airline_id, aircraft_id, offer_id, from_code, to_code, dist_km,
+                                   depart_at, arrive_at, pay, cost, fee, flown_by, ferry_km, cargo)
+           values (a_id, ac.id, p.offer_id, ac.at_code, p.to_code, p.dist_km,
+                   ac.free_at, v_end, p.pay, p.cost - p.worn, p.pay - round(p.pay * (1 - v_comm))::bigint,
+                   'scheduler', 0, p.cargo);
+      v_planned := v_planned + 1; v_did := true;
+      exit;
+    end loop;
+    if v_end is null then                                    -- nothing to take: wait for the next window
+      update aerovia.aircraft
+         set free_at = least(now(), aerovia.real_at((v_ms / aerovia.window_ms() + 1) * aerovia.window_ms()))
+       where id = ac.id;
+      v_did := true;
+    elsif v_end > now() then
+      update aerovia.aircraft set free_at = now() where id = ac.id;
+    end if;
+  end loop;
+  exit when not v_did;
+  end loop;
+
+  -- contracts that ran out; the flights that made it were counted above
+  for c in update aerovia.contracts k set state = 'missed'
+            where k.airline_id = a_id and k.state = 'open' and k.until <= now() returning * loop
+    perform aerovia.add_rep(a_id, c.client, -aerovia.contract_tier(c.tier, 'rep')::int);
+  end loop;
+
+  update aerovia.airlines set settled_at = now() where id = a_id;
+  -- what the schedulers had serviced, for aerovia_settle() to pass on (the
+  -- shape of what this function returns is older than aircraft that wear)
+  perform set_config('aerovia.cared', v_cared::text, true), set_config('aerovia.care_cost', v_care_cost::text, true);
+  return query select v_landed, v_earned, v_sched;
+end $$;
+
+-- ---------- what the page loads ----------
+create or replace function public.aerovia_state()
+returns jsonb language plpgsql security definer set search_path = aerovia, public as $$
+declare a_id uuid := aerovia.my_airline();
+begin
+  if a_id is null then return jsonb_build_object('airline', null); end if;
+  return jsonb_build_object(
+    'server_now', now(),
+    'game_now',   aerovia.game_now(),
+    'time_scale', aerovia.time_scale(),
+    'airline', (select to_jsonb(x) from (
+        select id, name, home, color, cash, xp, aerovia.level_of(xp) as level, next_reg
+          from aerovia.airlines where id = a_id) x),
+    'buildings', (select coalesce(jsonb_object_agg(building, level), '{}'::jsonb)
+          from aerovia.buildings where airline_id = a_id),
+    'lots', (select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from (
+        select lot, building, level, emptied_at from aerovia.lots where airline_id = a_id order by lot) x),
+    'contracts', (select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from (
+        select contract_id, client, tier, from_code, to_code, dist_km, cargo, want_type, done, until, bonus
+          from aerovia.contracts where airline_id = a_id and state = 'open' order by signed_at) x),
+    'reps',   (select coalesce(jsonb_object_agg(client, points), '{}'::jsonb) from aerovia.reputation where airline_id = a_id),
+    'signed', (select coalesce(jsonb_agg(contract_id), '[]'::jsonb) from aerovia.contracts
+                where airline_id = a_id and signed_at > now() - interval '1 day'),
+    'kept',   (select count(*) from aerovia.contracts where airline_id = a_id and state = 'done'),
+    'broken', (select count(*) from aerovia.contracts where airline_id = a_id and state in ('missed', 'dropped')),
+    'crew', (select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from (
+        select k.id, k.role, k.name, k.age, k.xp, k.legs, k.aircraft_id, k.training_until, k.course,
+               k.courses_done, k.hired_at
+          from aerovia.crew k where k.airline_id = a_id and k.left_at is null
+         order by k.role, k.hired_at) x),
+    'hired', (select coalesce(jsonb_agg(candidate_id), '[]'::jsonb) from aerovia.crew
+               where airline_id = a_id and candidate_id is not null
+                 and split_part(candidate_id, ':', 1)::bigint = floor(aerovia.game_ms() / aerovia.crew_window_ms())),
+    'fleet', (select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from (
+        select ac.id, ac.reg, ac.type_id, ac.at_code, ac.free_at, ac.cond, ac.hours, ac.care_at
+          from aerovia.aircraft ac where ac.airline_id = a_id and ac.sold_at is null order by ac.reg) x),
+    'used', (select coalesce(jsonb_agg(used_id), '[]'::jsonb) from aerovia.aircraft
+              where airline_id = a_id and used_id is not null and bought_at > now() - interval '2 hours'),
+    'flights', (select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from (
+        select f.id, f.aircraft_id, f.from_code, f.to_code, f.dist_km,
+               f.depart_at, f.arrive_at, f.pay, f.cost, f.flown_by,
+               f.ferry_from, f.ferry_km, f.contract_id
+          from aerovia.flights f
+         where f.airline_id = a_id and not f.settled order by f.arrive_at) x),
+    'recent', (select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from (
+        select l.at, l.kind, l.amount, l.note
+          from aerovia.ledger l where l.airline_id = a_id
+         order by l.id desc limit 25) x)
+  );
+end $$;
+
+-- ---------- an aircraft that is sold leaves its crew at home ----------
+create or replace function aerovia.crew_off_sold() returns trigger
+language plpgsql security definer set search_path = aerovia, public as $$
+begin
+  update aerovia.crew set aircraft_id = null where aircraft_id = new.id;
+  return new;
+end $$;
+drop trigger if exists crew_off_sold on aerovia.aircraft;
+create trigger crew_off_sold after update of sold_at on aerovia.aircraft
+  for each row when (new.sold_at is not null and old.sold_at is null) execute function aerovia.crew_off_sold();
+revoke execute on function aerovia.crew_off_sold() from public, anon, authenticated;
+
+-- >>>>>>>>>>>>>>>>>>>> 0019_world_events_and_focus.sql <<<<<<<<<<<<<<<<<<<<
+-- ======================================================================
+-- 0019_world_events_and_focus.sql — what is going on in the world, and what kind of airline you are.
+--
+-- Two things, both mirrored in src/data.js and src/sim.js:
+--
+--   events  A trade fair, a cup final, fog, a runway dug up. Nothing is
+--           stored and nothing schedules them: event number n opens at
+--           n * event_step_ms() and runs for event_live() steps, so
+--           exactly event_live() of them are running at any moment and a
+--           new one starts every step. The kind, the host airport and how
+--           hard it hits all fall out of a hash of n, the same way the
+--           job board falls out of its window. An event moves the pay of
+--           every job that touches its host or anything within km of it.
+--
+--   focus   One choice per airline that changes what the same board is
+--           worth to it. It unlocks nothing and costs nothing to run.
+--           The first one is free; changing later costs focus_fee().
+--
+-- Both have to live here as well as in the browser, or the page would
+-- quote one number and the server would pay another.
+-- ======================================================================
+
+-- ---------- 1. the kinds of thing that happen ----------
+create table if not exists aerovia.event_kinds (
+  id     text primary key,
+  name   text not null,
+  what   text not null,
+  pax    numeric not null,          -- what it does to passenger pay
+  cargo  numeric not null,          -- and to freight pay
+  km     int     not null,          -- how far from the host it reaches
+  weight int     not null,          -- how often it is drawn
+  ord    int     not null unique
+);
+alter table aerovia.event_kinds enable row level security;
+
+insert into aerovia.event_kinds (id, name, what, pax, cargo, km, weight, ord) values
+  ('fair',     'Trade fair',         'Exhibitors and buyers fly in for the week.',                   0.32,  0.08, 420, 10, 0),
+  ('final',    'Cup final',          'Two cities empty out towards one stadium.',                    0.44,  0.00, 300,  7, 1),
+  ('festival', 'Music festival',     'A field outside town fills up for three days.',                0.26,  0.06, 260,  9, 2),
+  ('harvest',  'Harvest rush',       'Flowers, fruit and fish have to be in a shop tomorrow.',       0.00,  0.36, 380,  9, 3),
+  ('relief',   'Relief airlift',     'Aid agencies are chartering everything with a hold.',          0.10,  0.48, 440,  5, 4),
+  ('holiday',  'Holiday season',     'Half the region is going somewhere warm.',                     0.22,  0.04, 480,  8, 5),
+  ('summit',   'State summit',       'Delegations, press and security, all at short notice.',        0.38, -0.05, 240,  5, 6),
+  ('strike',   'Ground crew strike', 'Half the stands are closed and nobody wants to turn round here.', -0.24, -0.20, 220, 6, 7),
+  ('fog',      'Fog',                'Low visibility, slots slip and passengers rebook.',           -0.18, -0.12, 300,  7, 8),
+  ('works',    'Runway works',       'One runway is dug up, so fewer movements get in.',            -0.28, -0.26, 160,  4, 9)
+on conflict (id) do update set name = excluded.name, what = excluded.what, pax = excluded.pax,
+  cargo = excluded.cargo, km = excluded.km, weight = excluded.weight, ord = excluded.ord;
+
+-- ---------- 2. constants, mirrored in src/data.js ----------
+create or replace function aerovia.event_live() returns int
+  language sql immutable parallel safe as $$ select 12 $$;
+create or replace function aerovia.event_step_ms() returns bigint
+  language sql immutable parallel safe as $$ select 3600000::bigint $$;      -- one game hour
+create or replace function aerovia.event_ms() returns bigint
+  language sql stable parallel safe as $$ select aerovia.event_live() * aerovia.event_step_ms() $$;
+
+-- ---------- 3. one event, from its number alone ----------
+-- Mirrors buildEvent() in src/sim.js.
+create or replace function aerovia.event(p_n bigint)
+returns table (n bigint, kind text, at_code text, power double precision, from_ms bigint, to_ms bigint)
+language plpgsql stable parallel safe as $$
+declare
+  seed bigint;
+  r    double precision;
+  acc  double precision := 0;
+  k    record;
+  pick text;
+begin
+  seed := mod(p_n::numeric * 2654435761, 4294967296)::bigint # 19229;        -- 0x9e3779b1, 0x4b1d
+  r := aerovia.rnd(seed # 11845) * (select sum(weight) from aerovia.event_kinds);   -- 0x2e45
+  select id into pick from aerovia.event_kinds order by ord desc limit 1;
+  for k in select id, weight from aerovia.event_kinds order by ord loop
+    acc := acc + k.weight;
+    if r <= acc then pick := k.id; exit; end if;
+  end loop;
+  return query select p_n, pick, aerovia.pick_airport(seed, 3),
+                      0.80 + aerovia.rnd(seed # 15647) * 0.50,               -- 0x3d1f
+                      p_n * aerovia.event_step_ms(),
+                      p_n * aerovia.event_step_ms() + aerovia.event_ms();
+end $$;
+
+-- The ones running at a moment of game time, oldest first.
+create or replace function aerovia.events_at(p_ms bigint)
+returns table (n bigint, kind text, at_code text, power double precision, from_ms bigint, to_ms bigint)
+language sql stable parallel safe as $$
+  select e.* from generate_series(
+      greatest(0, floor(p_ms::numeric / aerovia.event_step_ms())::bigint - aerovia.event_live() + 1),
+      greatest(0, floor(p_ms::numeric / aerovia.event_step_ms())::bigint)) i,
+    lateral aerovia.event(i) e
+$$;
+
+-- ---------- 4. what they do to one job ----------
+-- Events never stack: the strongest wins, and the oldest of equals, so
+-- every client works out the same number. Mirrors eventFor().
+create or replace function aerovia.event_mult(p_from text, p_to text, p_cargo boolean, p_ms bigint)
+returns double precision language sql stable parallel safe as $$
+  select coalesce((
+    select 1 + (case when p_cargo then k.cargo else k.pax end)::double precision * e.power
+      from aerovia.events_at(p_ms) e
+      join aerovia.event_kinds k on k.id = e.kind
+      join aerovia.airports h on h.code = e.at_code
+      join aerovia.airports a on a.code = p_from
+      join aerovia.airports b on b.code = p_to
+     where (case when p_cargo then k.cargo else k.pax end) <> 0
+       and (aerovia.gc_km(h.lat, h.lon, a.lat, a.lon) <= k.km
+         or aerovia.gc_km(h.lat, h.lon, b.lat, b.lon) <= k.km)
+     order by abs((case when p_cargo then k.cargo else k.pax end)::double precision * e.power) desc, e.n
+     limit 1), 1.0)
+$$;
+
+-- Pay with that factor folded in, before anything is rounded. The seven
+-- argument form stays for callers that have nothing to do with events.
+create or replace function aerovia.offer_pay(
+  p_dist int, p_load double precision, p_urgency double precision,
+  p_want text, p_type text, p_cargo boolean, p_cargo_level int, p_event double precision)
+returns bigint language plpgsql stable parallel safe as $$
+declare
+  want_rate numeric; ty_rate numeric; rate numeric; gross numeric;
+  boost numeric := (array[0, 0.05, 0.11, 0.18, 0.26])[greatest(1, least(5, p_cargo_level))];
+begin
+  select rate_per_km into want_rate from aerovia.aircraft_types where id = p_want;
+  select rate_per_km into ty_rate   from aerovia.aircraft_types where id = p_type;
+  rate  := least(ty_rate, want_rate * 1.12);
+  gross := p_dist * rate * (0.70 + 0.30 * p_load) * p_urgency * p_event;
+  if p_cargo then gross := gross * (1 + boost); end if;
+  return round(gross * 100)::bigint;          -- cents
+end $$;
+
+-- ---------- 5. what kind of airline this is ----------
+create table if not exists aerovia.focuses (
+  id text primary key, name text not null, ord int not null unique
+);
+create table if not exists aerovia.focus_effects (
+  focus text not null references aerovia.focuses(id) on delete cascade,
+  key   text not null,
+  v     numeric not null,
+  primary key (focus, key)
+);
+alter table aerovia.focuses enable row level security;
+alter table aerovia.focus_effects enable row level security;
+
+insert into aerovia.focuses (id, name, ord) values
+  ('regional', 'Regional network', 0),
+  ('freight',  'Freight division', 1),
+  ('longhaul', 'Long haul',        2),
+  ('charter',  'Charter and tours', 3),
+  ('academy',  'Training airline', 4)
+on conflict (id) do update set name = excluded.name, ord = excluded.ord;
+
+insert into aerovia.focus_effects (focus, key, v) values
+  ('regional', 'short',  0.16), ('regional', 'long', -0.12),
+  ('freight',  'cargo',  0.17), ('freight',  'pax',  -0.07),
+  ('longhaul', 'long',   0.22), ('longhaul', 'short',-0.14),
+  ('charter',  'rush',   0.38), ('charter',  'cargo',-0.10),
+  ('academy',  'xp',     0.13), ('academy',  'all',  -0.05)
+on conflict (focus, key) do update set v = excluded.v;
+
+alter table aerovia.airlines add column if not exists focus text references aerovia.focuses(id);
+alter table aerovia.airlines add column if not exists focus_at timestamptz;
+
+create or replace function aerovia.focus_gate() returns int
+  language sql immutable parallel safe as $$ select 5 $$;
+create or replace function aerovia.short_km() returns int
+  language sql immutable parallel safe as $$ select 700 $$;
+create or replace function aerovia.long_km() returns int
+  language sql immutable parallel safe as $$ select 1800 $$;
+-- Free the first time; after that it costs more the further you are.
+create or replace function aerovia.focus_fee(p_level int) returns bigint
+  language sql immutable parallel safe as $$ select (25000 * p_level * p_level)::bigint * 100 $$;
+
+create or replace function aerovia.focus_fx(p_airline uuid, p_key text) returns numeric
+language sql stable parallel safe as $$
+  select coalesce((select fe.v from aerovia.airlines a
+                     join aerovia.focus_effects fe on fe.focus = a.focus and fe.key = p_key
+                    where a.id = p_airline), 0)
+$$;
+
+-- Mirrors focusPay() in src/sim.js.
+create or replace function aerovia.focus_pay(p_pay bigint, p_airline uuid, p_dist int,
+                                             p_cargo boolean, p_rush boolean)
+returns bigint language sql stable parallel safe as $$
+  select round(p_pay * greatest(0.25,
+      1 + aerovia.focus_fx(p_airline, 'all')
+        + case when p_cargo then aerovia.focus_fx(p_airline, 'cargo') else aerovia.focus_fx(p_airline, 'pax') end
+        + case when p_dist < aerovia.short_km() then aerovia.focus_fx(p_airline, 'short')
+               when p_dist >= aerovia.long_km() then aerovia.focus_fx(p_airline, 'long') else 0 end
+        + case when p_rush then aerovia.focus_fx(p_airline, 'rush') else 0 end))::bigint
+$$;
+
+-- A training airline learns faster from the same flight.
+create or replace function aerovia.flight_xp(p_dist int, p_airline uuid) returns int
+language sql stable parallel safe as $$
+  select round(greatest(12, round(p_dist / 3.0))
+               * (1 + aerovia.lot_fx(p_airline, 'school'))
+               * (1 + aerovia.focus_fx(p_airline, 'xp')))::int
+$$;
+
+alter table aerovia.ledger drop constraint if exists ledger_kind_check;
+alter table aerovia.ledger add constraint ledger_kind_check
+  check (kind in ('flight','purchase','upgrade','grant','lot','rent','refund','contract','service','sale','crew','focus'));
+
+-- ---------- 6. choosing one ----------
+create or replace function public.aerovia_set_focus(p_focus text)
+returns void language plpgsql security definer set search_path = aerovia, public as $$
+declare
+  a_id uuid := aerovia.my_airline();
+  cur text; lvl int; bal bigint; fee bigint; nm text;
+begin
+  if a_id is null then raise exception 'No airline for this account.' using errcode = '28000'; end if;
+  select name into nm from aerovia.focuses where id = p_focus;
+  if nm is null then raise exception 'Unknown focus.' using errcode = '22023'; end if;
+  select a.focus, aerovia.level_of(a.xp), a.cash into cur, lvl, bal
+    from aerovia.airlines a where a.id = a_id for update;
+  if lvl < aerovia.focus_gate() then
+    raise exception 'Needs level %.', aerovia.focus_gate() using errcode = 'P0001';
+  end if;
+  if cur is not distinct from p_focus then
+    raise exception 'That is already what your airline does.' using errcode = 'P0001';
+  end if;
+  fee := case when cur is null then 0 else aerovia.focus_fee(lvl) end;
+  if fee > bal then raise exception 'Not enough cash.' using errcode = 'P0001'; end if;
+  update aerovia.airlines set focus = p_focus, focus_at = now(), cash = cash - fee where id = a_id;
+  if fee > 0 then
+    insert into aerovia.ledger (airline_id, at, kind, amount, note)
+         values (a_id, now(), 'focus', -fee, 'Became a ' || lower(nm));
+  end if;
+end $$;
+revoke execute on function public.aerovia_set_focus(text) from public, anon;
+grant execute on function public.aerovia_set_focus(text) to authenticated;
+
+-- ---------- 7. the board, with what is going on priced in ----------
+drop function if exists public.aerovia_board(int);
+create function public.aerovia_board(p_radius int default 300)
+returns table (
+  offer_id text, from_code text, to_code text, dist_km int,
+  cargo boolean, want_type text, pay bigint, taken_by text, mine boolean,
+  load double precision, urgency double precision, open_ms bigint, rival_ms bigint
+) language plpgsql security definer set search_path = aerovia, public as $$
+declare
+  a_id uuid := aerovia.my_airline();
+  g    bigint := aerovia.game_ms();
+  cur  bigint := floor(aerovia.game_ms() / aerovia.window_ms());
+  r    int := greatest(0, least(aerovia.max_ferry_km(), coalesce(p_radius, 300)));
+  cnt  int := aerovia.npc_count();
+  b_cargo int;
+begin
+  select level into b_cargo from aerovia.buildings where airline_id = a_id and building = 'cargo';
+  return query
+  with spots as (          -- where each aircraft is, or will be once it lands
+    select distinct p.code, p.lat, p.lon
+      from aerovia.aircraft ac
+      left join aerovia.flights f on f.aircraft_id = ac.id and not f.settled and f.depart_at <= now()
+      join aerovia.airports p on p.code = coalesce(f.to_code, ac.at_code)
+     where ac.airline_id = a_id
+  ),
+  pickups as materialized (
+    select q.idx, aerovia.npcs_near(q.code, cnt) as near from (
+      select distinct ap.idx, ap.code from aerovia.airports ap join spots s
+          on ap.code = s.code or aerovia.gc_km(s.lat, s.lon, ap.lat, ap.lon) <= r) q
+  )
+  select o.offer_id, o.from_code, o.to_code, o.dist_km, o.cargo, o.want_type,
+         aerovia.offer_pay(o.dist_km, o.load, o.urgency, o.want_type, o.want_type,
+                           o.cargo, coalesce(b_cargo, 1),
+                           aerovia.event_mult(o.from_code, o.to_code, o.cargo, o.open_ms)),
+         coalesce(al.name, case when v.ms <= g then
+           p.near[1 + floor(aerovia.rnd(aerovia.offer_seed(w, p.idx * aerovia.offers_per_airport() + i) # 26214) * cardinality(p.near))::int] end),
+         (sc.airline_id = a_id), o.load, o.urgency, o.open_ms,
+         case when sc.airline_id is null then v.ms end
+    from pickups p
+   cross join generate_series(cur - 1, cur) w
+   cross join generate_series(0, aerovia.offers_per_airport() - 1) i
+   cross join lateral aerovia.offer(w, p.idx * aerovia.offers_per_airport() + i) o
+   cross join lateral (select aerovia.rival_ms(w, p.idx * aerovia.offers_per_airport() + i, o.open_ms, cnt) as ms) v
+    left join aerovia.slot_claims sc on sc.offer_id = o.offer_id
+    left join aerovia.airlines  al on al.id = sc.airline_id
+   where o.open_ms <= g
+   order by o.open_ms desc
+   limit 800;
+end $$;
+revoke execute on function public.aerovia_board(int) from public, anon;
+grant execute on function public.aerovia_board(int) to authenticated;
+
+-- ---------- 8. taking a job, at what it is really worth ----------
+create or replace function aerovia.accept_slot(p_offer_id text, p_aircraft uuid)
+returns aerovia.flights language plpgsql security definer set search_path = aerovia, public as $$
+declare
+  a_id      uuid := aerovia.my_airline();
+  win       bigint;
+  idx       int;
+  cur_win   bigint;
+  o         record;
+  ac        record;
+  ty        record;
+  b_fuel    int; b_cargo int; b_hangar int;
+  dur       interval;
+  v_pay     bigint; v_cost bigint;
+  f         aerovia.flights;
+  v_ferry   int; v_at text; v_home text;
+  cur       record;
+  v_go      timestamptz := now();          -- when it leaves
+begin
+  if a_id is null then raise exception 'No airline for this account.' using errcode = '28000'; end if;
+  perform aerovia.settle();                -- land what has landed, so the aircraft is where it says
+
+  win := split_part(p_offer_id, ':', 1)::bigint;
+  idx := split_part(p_offer_id, ':', 2)::int;
+
+  -- Only the current window and the one before it are live. This is what
+  -- stops a client replaying an old, cheap-to-fly offer id.
+  cur_win := floor(aerovia.game_ms() / aerovia.window_ms());
+  if win > cur_win or win < cur_win - 1 then
+    raise exception 'That slot is no longer on the board.' using errcode = '22023';
+  end if;
+
+  select * into o from aerovia.offer(win, idx);
+  if o.offer_id is null or o.offer_id <> p_offer_id then
+    raise exception 'Unknown job.' using errcode = '22023';
+  end if;
+  if o.open_ms > aerovia.game_ms() then
+    raise exception 'That slot has not been posted yet.' using errcode = '22023';
+  end if;
+
+  select * into ac from aerovia.aircraft where id = p_aircraft and airline_id = a_id for update;
+  if ac is null then raise exception 'No such aircraft.' using errcode = '42501'; end if;
+  select level into b_hangar from aerovia.buildings where airline_id = a_id and building = 'hangar';
+
+  -- In the air, the job becomes its follow-up: the same kind of row, leaving
+  -- once the aircraft has landed and turned round. One at a time.
+  v_at := ac.at_code;
+  if exists (select 1 from aerovia.flights where aircraft_id = ac.id and not settled and depart_at > now()) then
+    raise exception '% already has a next flight.', ac.reg using errcode = 'P0001';
+  end if;
+  select to_code, arrive_at into cur from aerovia.flights
+   where aircraft_id = ac.id and not settled order by arrive_at desc limit 1;
+  if found then
+    v_at := cur.to_code;
+    v_go := cur.arrive_at + aerovia.turnaround(coalesce(b_hangar,1));
+  elsif ac.free_at > now() then
+    v_go := ac.free_at;
+  end if;
+  if aerovia.game_ms(v_go) > (win + 2) * aerovia.window_ms() then
+    raise exception 'That job closes before % is ready.', ac.reg using errcode = 'P0001';
+  end if;
+
+  select * into ty from aerovia.aircraft_types where id = ac.type_id;
+  if ty.range_km < o.dist_km then
+    raise exception '% cannot reach %.', ty.name, o.to_code using errcode = '22023';
+  end if;
+
+  -- A job starts where it is posted. An aircraft elsewhere flies there
+  -- empty first, at its own cost, and only from nearby.
+  select round(aerovia.gc_km(h.lat, h.lon, p.lat, p.lon))::int into v_ferry
+    from aerovia.airports h, aerovia.airports p where h.code = v_at and p.code = o.from_code;
+  if v_ferry > aerovia.max_ferry_km() then
+    raise exception '% is too far from %.', ac.reg, o.from_code using errcode = 'P0001';
+  end if;
+  if o.cargo and ty.cargo_t < 2 then
+    raise exception '% cannot carry freight.', ac.reg using errcode = 'P0001';
+  end if;
+  if not o.cargo and ty.seats < 1 then
+    raise exception '% has no seats.', ac.reg using errcode = 'P0001';
+  end if;
+
+  select level into b_fuel   from aerovia.buildings where airline_id = a_id and building = 'fuel';
+  select level into b_cargo  from aerovia.buildings where airline_id = a_id and building = 'cargo';
+  if o.cargo and coalesce(b_cargo,1) < 2 then
+    raise exception 'Freight needs a cargo shed.' using errcode = 'P0001';
+  end if;
+
+  v_pay  := aerovia.offer_pay(o.dist_km, o.load, o.urgency, o.want_type,
+                              ty.id, o.cargo, coalesce(b_cargo,1),
+                              aerovia.event_mult(o.from_code, o.to_code, o.cargo, o.open_ms));
+  v_cost := aerovia.flight_cost(o.dist_km + v_ferry, ty.id, coalesce(b_fuel,1));
+
+  -- what stands on the lots across the road, and what kind of airline this is
+  select home into v_home from aerovia.airlines where id = a_id;
+  v_pay  := aerovia.lot_pay(v_pay, a_id, o.cargo, v_home in (o.from_code, o.to_code));
+  v_pay  := aerovia.focus_pay(v_pay, a_id, o.dist_km, o.cargo, o.urgency > 1);
+  v_cost := v_cost - round(ty.fee * 100 * aerovia.lot_fx(a_id, 'solar'))::bigint;
+
+  -- a computer airline may have been first
+  if aerovia.rival_ms(win, idx, o.open_ms, aerovia.npc_count()) <= aerovia.game_ms() then
+    raise exception 'Another carrier took that slot.' using errcode = '23505';
+  end if;
+
+  -- the atomic bit
+  begin
+    insert into aerovia.slot_claims (offer_id, airline_id) values (p_offer_id, a_id);
+  exception when unique_violation then
+    raise exception 'Another carrier took that slot.' using errcode = '23505';
+  end;
+
+  dur := (((o.dist_km + v_ferry)::numeric / ty.speed_kmh) * 3600 * (1 - aerovia.lot_fx(a_id, 'weather')) + 1320
+          + case when v_ferry > 0 then 900 else 0 end) * interval '1 second'
+         / aerovia.time_scale();
+
+  insert into aerovia.flights (airline_id, aircraft_id, offer_id, from_code, to_code,
+                               dist_km, depart_at, arrive_at, pay, cost, flown_by,
+                               ferry_from, ferry_km, cargo)
+       values (a_id, ac.id, p_offer_id, o.from_code, o.to_code,
+               o.dist_km, v_go, v_go + dur, v_pay, v_cost, 'player',
+               case when v_ferry > 0 then v_at end, v_ferry, o.cargo)
+    returning * into f;
+
+  return f;
+end $$;
+
+-- ---------- 9. contract flights, which are priced by the contract ----------
+-- An event does not move an agreed price, but what kind of airline you are
+-- still does.
+create or replace function public.aerovia_fly(p_id text, p_aircraft uuid)
+returns void language plpgsql security definer set search_path = aerovia, public as $$
+declare
+  a_id uuid := aerovia.my_airline(); c record; ac record; ty record; cur record;
+  b_fuel int; b_cargo int; b_hangar int; v_at text; v_go timestamptz := now(); v_home text;
+  v_from text; v_to text; v_city text; d_from double precision; d_to double precision; v_ferry int;
+  v_pay bigint; v_cost bigint; dur interval;
+begin
+  if a_id is null then raise exception 'No airline for this account.' using errcode = '28000'; end if;
+  perform aerovia.settle();
+  select * into c from aerovia.contracts k where k.airline_id = a_id and k.contract_id = p_id and k.state = 'open' for update;
+  if not found then raise exception 'No such contract.' using errcode = 'P0001'; end if;
+  select * into ac from aerovia.aircraft where id = p_aircraft and airline_id = a_id for update;
+  if not found then raise exception 'No such aircraft.' using errcode = '42501'; end if;
+  select level into b_hangar from aerovia.buildings where airline_id = a_id and building = 'hangar';
+  select level into b_fuel   from aerovia.buildings where airline_id = a_id and building = 'fuel';
+  select level into b_cargo  from aerovia.buildings where airline_id = a_id and building = 'cargo';
+
+  v_at := ac.at_code;
+  if exists (select 1 from aerovia.flights where aircraft_id = ac.id and not settled and depart_at > now()) then
+    raise exception '% already has a next flight.', ac.reg using errcode = 'P0001';
+  end if;
+  select to_code, arrive_at into cur from aerovia.flights
+   where aircraft_id = ac.id and not settled order by arrive_at desc limit 1;
+  if found then
+    v_at := cur.to_code; v_go := cur.arrive_at + aerovia.turnaround(coalesce(b_hangar,1));
+  elsif ac.free_at > now() then v_go := ac.free_at; end if;
+
+  -- from whichever end is nearer
+  select aerovia.gc_km(h.lat, h.lon, p.lat, p.lon) into d_from from aerovia.airports h, aerovia.airports p where h.code = v_at and p.code = c.from_code;
+  select aerovia.gc_km(h.lat, h.lon, p.lat, p.lon) into d_to   from aerovia.airports h, aerovia.airports p where h.code = v_at and p.code = c.to_code;
+  if d_to < d_from then v_from := c.to_code; v_to := c.from_code; else v_from := c.from_code; v_to := c.to_code; end if;
+  v_ferry := round(least(d_from, d_to))::int;
+  if v_ferry > aerovia.max_ferry_km() then
+    select city into v_city from aerovia.airports where code = v_from;
+    raise exception '% is too far from %.', ac.reg, v_city using errcode = 'P0001';
+  end if;
+  select * into ty from aerovia.aircraft_types where id = ac.type_id;
+  if ty.range_km < c.dist_km then
+    select city into v_city from aerovia.airports where code = v_to;
+    raise exception '% cannot reach %.', ac.reg, v_city using errcode = 'P0001';
+  end if;
+  if c.cargo and coalesce(b_cargo,1) < 2 then raise exception 'Freight needs a cargo shed.' using errcode = 'P0001'; end if;
+  if c.cargo and ty.cargo_t < 2 then raise exception '% cannot carry freight.', ac.reg using errcode = 'P0001'; end if;
+  if not c.cargo and ty.seats < 1 then raise exception '% has no seats.', ac.reg using errcode = 'P0001'; end if;
+  if c.done + (select count(*) from aerovia.flights where airline_id = a_id and contract_id = p_id and not settled)
+     >= aerovia.contract_tier(c.tier, 'legs') then
+    raise exception 'All flights of this contract are booked.' using errcode = 'P0001';
+  end if;
+
+  dur := (((c.dist_km + v_ferry)::numeric / ty.speed_kmh) * 3600 * (1 - aerovia.lot_fx(a_id, 'weather')) + 1320
+          + case when v_ferry > 0 then 900 else 0 end) * interval '1 second' / aerovia.time_scale();
+  if v_go + dur > c.until then raise exception 'That flight would land after the deadline.' using errcode = 'P0001'; end if;
+
+  select home into v_home from aerovia.airlines where id = a_id;
+  v_pay  := aerovia.offer_pay(c.dist_km, 0.85, (1 + aerovia.contract_tier(c.tier, 'extra'))::double precision,
+                              c.want_type, ty.id, c.cargo, coalesce(b_cargo,1), 1.0);
+  v_pay  := aerovia.lot_pay(v_pay, a_id, c.cargo, v_home in (v_from, v_to));
+  v_pay  := aerovia.focus_pay(v_pay, a_id, c.dist_km, c.cargo, false);
+  v_cost := aerovia.flight_cost(c.dist_km + v_ferry, ty.id, coalesce(b_fuel,1))
+            - round(ty.fee * 100 * aerovia.lot_fx(a_id, 'solar'))::bigint;
+  insert into aerovia.flights (airline_id, aircraft_id, contract_id, from_code, to_code, dist_km, depart_at, arrive_at,
+                               pay, cost, flown_by, ferry_from, ferry_km, cargo)
+       values (a_id, ac.id, p_id, v_from, v_to, c.dist_km, v_go, v_go + dur, v_pay, v_cost, 'player',
+               case when v_ferry > 0 then v_at end, v_ferry, c.cargo);
+end $$;
+revoke execute on function public.aerovia_fly(text, uuid) from public, anon;
+grant execute on function public.aerovia_fly(text, uuid) to authenticated;
+
+-- ---------- 10. the page learns what the airline is ----------
+create or replace function public.aerovia_state()
+returns jsonb language plpgsql security definer set search_path = aerovia, public as $$
+declare a_id uuid := aerovia.my_airline();
+begin
+  if a_id is null then return jsonb_build_object('airline', null); end if;
+  return jsonb_build_object(
+    'server_now', now(),
+    'game_now',   aerovia.game_now(),
+    'time_scale', aerovia.time_scale(),
+    'airline', (select to_jsonb(x) from (
+        select id, name, home, color, cash, xp, aerovia.level_of(xp) as level, next_reg, focus, focus_at
+          from aerovia.airlines where id = a_id) x),
+    'buildings', (select coalesce(jsonb_object_agg(building, level), '{}'::jsonb)
+          from aerovia.buildings where airline_id = a_id),
+    'lots', (select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from (
+        select lot, building, level, emptied_at from aerovia.lots where airline_id = a_id order by lot) x),
+    'contracts', (select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from (
+        select contract_id, client, tier, from_code, to_code, dist_km, cargo, want_type, done, until, bonus
+          from aerovia.contracts where airline_id = a_id and state = 'open' order by signed_at) x),
+    'reps',   (select coalesce(jsonb_object_agg(client, points), '{}'::jsonb) from aerovia.reputation where airline_id = a_id),
+    'signed', (select coalesce(jsonb_agg(contract_id), '[]'::jsonb) from aerovia.contracts
+                where airline_id = a_id and signed_at > now() - interval '1 day'),
+    'kept',   (select count(*) from aerovia.contracts where airline_id = a_id and state = 'done'),
+    'broken', (select count(*) from aerovia.contracts where airline_id = a_id and state in ('missed', 'dropped')),
+    'crew', (select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from (
+        select k.id, k.role, k.name, k.age, k.xp, k.legs, k.aircraft_id, k.training_until, k.course,
+               k.courses_done, k.hired_at
+          from aerovia.crew k where k.airline_id = a_id and k.left_at is null
+         order by k.role, k.hired_at) x),
+    'hired', (select coalesce(jsonb_agg(candidate_id), '[]'::jsonb) from aerovia.crew
+               where airline_id = a_id and candidate_id is not null
+                 and split_part(candidate_id, ':', 1)::bigint = floor(aerovia.game_ms() / aerovia.crew_window_ms())),
+    'fleet', (select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from (
+        select ac.id, ac.reg, ac.type_id, ac.at_code, ac.free_at, ac.cond, ac.hours, ac.care_at
+          from aerovia.aircraft ac where ac.airline_id = a_id and ac.sold_at is null order by ac.reg) x),
+    'used', (select coalesce(jsonb_agg(used_id), '[]'::jsonb) from aerovia.aircraft
+              where airline_id = a_id and used_id is not null and bought_at > now() - interval '2 hours'),
+    'flights', (select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from (
+        select f.id, f.aircraft_id, f.from_code, f.to_code, f.dist_km,
+               f.depart_at, f.arrive_at, f.pay, f.cost, f.flown_by,
+               f.ferry_from, f.ferry_km, f.contract_id
+          from aerovia.flights f
+         where f.airline_id = a_id and not f.settled order by f.arrive_at) x),
+    'recent', (select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from (
+        select l.at, l.kind, l.amount, l.note
+          from aerovia.ledger l where l.airline_id = a_id
+         order by l.id desc limit 25) x)
+  );
+end $$;
+
+-- ---------- what a scheduler may choose from ----------
+-- The one from 0016, now with the pay a player gets for the same job: the
+-- event at either end and what kind of airline this is.
+create or replace function aerovia.sched_pick(
+  p_airline uuid, p_type text, p_cond numeric, p_at text, p_ms bigint, p_fuel int, p_cargo int)
+returns table (offer_id text, to_code text, dist_km int, cargo boolean, pay bigint, cost bigint, worn bigint, dur_s numeric)
+language sql stable security definer set search_path = aerovia, public as $$
+  with w as (select floor(p_ms / aerovia.window_ms())::bigint as win, aerovia.npc_count() as npcs,
+                    (select home from aerovia.airlines where id = p_airline) as home)
+  select o.offer_id, o.to_code, o.dist_km, o.cargo, y.pay, y.base + y.worn, y.worn, y.dur
+    from w
+    join aerovia.airports ap on ap.code = p_at
+    join aerovia.aircraft_types ty on ty.id = p_type
+    cross join generate_series(w.win - 1, w.win) k
+    cross join generate_series(0, aerovia.offers_per_airport() - 1) n
+    cross join lateral aerovia.offer(k, ap.idx * aerovia.offers_per_airport() + n) o
+    cross join lateral (select aerovia.flight_cost(o.dist_km, ty.id, p_fuel) as full_cost) x
+    cross join lateral (select
+        aerovia.focus_pay(
+          aerovia.lot_pay(aerovia.offer_pay(o.dist_km, o.load, o.urgency, o.want_type, ty.id, o.cargo, p_cargo,
+                                            aerovia.event_mult(o.from_code, o.to_code, o.cargo, o.open_ms)),
+                          p_airline, o.cargo, coalesce(w.home in (o.from_code, o.to_code), false)),
+          p_airline, o.dist_km, o.cargo, o.urgency > 1) as pay,
+        x.full_cost - round(ty.fee * 100 * aerovia.lot_fx(p_airline, 'solar'))::bigint as base,
+        round((x.full_cost - ty.fee * 100) * aerovia.worn_fuel(p_cond))::bigint as worn,
+        (o.dist_km::numeric / ty.speed_kmh) * 3600 * (1 - aerovia.lot_fx(p_airline, 'weather')) + 1320 as dur) y
+   where p_cond >= 15
+     and o.open_ms <= p_ms
+     and coalesce(aerovia.rival_ms(k, ap.idx * aerovia.offers_per_airport() + n, o.open_ms, w.npcs) > p_ms, true)
+     and not exists (select 1 from aerovia.slot_claims c where c.offer_id = o.offer_id)
+     and ty.range_km >= o.dist_km
+     and case when o.cargo then p_cargo >= 2 and ty.cargo_t >= 2 else ty.seats >= 1 end
+     and y.pay > y.base + y.worn
+   order by (y.pay - y.base - y.worn) / y.dur desc, o.offer_id collate "C" $$;
+revoke execute on function aerovia.sched_pick(uuid, text, numeric, text, bigint, int, int) from public, anon, authenticated;
+
+-- >>>>>>>>>>>>>>>>>>>> 0020_events.sql <<<<<<<<<<<<<<<<<<<<
+-- =====================================================================
+-- 0020_events.sql — the event calendar, server side.
+--
+-- Stage E0 of docs/EVENTS_DESIGN.md. This migration adds no gameplay: it
+-- adds the calendar the generator will later read, the resolution rule
+-- that decides what an event does to a number, and two columns on
+-- flights so every payment can say which event priced it.
+--
+-- Every entry seeded here is a DRAFT (live = false). The resolver returns
+-- the neutral result for every airport at every time, so no existing
+-- quote moves by a cent. Making an entry live is a later, separate
+-- decision with its own gate.
+--
+-- Mirrors src/events.js exactly. scripts/check-parity.mjs asserts that.
+-- A disagreement between the two would make the browser and the server
+-- price the same offer differently, and every accept would be rejected.
+-- =====================================================================
+
+-- ---------- the calendar ----------
+
+create table if not exists aerovia.events (
+  id       text primary key,
+  v        int  not null,                       -- entry shape version
+  title    text not null,
+  blurb    text not null default '',
+  -- scope: 'world' touches everywhere; 'country' and 'airport' read their
+  -- list from scope_keys. A country code or airport code that does not
+  -- exist is caught by scripts/check-events.mjs, not discovered live.
+  scope    text not null check (scope in ('world','country','airport')),
+  scope_keys text[] not null default '{}',
+  product  text not null check (product in ('pax','cargo','both')),
+  -- real UTC, not game time: a player's week is a real week
+  starts_at timestamptz not null,
+  ends_at   timestamptz not null,
+  demand   numeric not null default 1,          -- multiplier, clamped on read
+  price    numeric not null default 0,          -- uplift 0..cap, clamped on read
+  reward   text,
+  live     boolean not null default false,
+  constraint events_window check (ends_at > starts_at)
+);
+create index if not exists events_window_idx on aerovia.events (starts_at, ends_at) where live;
+
+-- Readable by anyone: the calendar is public information, and a client
+-- that cannot see a window cannot show a countdown for it.
+alter table aerovia.events enable row level security;
+drop policy if exists events_read on aerovia.events;
+create policy events_read on aerovia.events for select using (true);
+grant select on aerovia.events to anon, authenticated;
+
+-- ---------- constants, mirrored from src/events.js ----------
+
+create or replace function aerovia.event_calendar_version() returns int
+  language sql immutable parallel safe as $$ select 1 $$;
+
+create or replace function aerovia.event_demand_min() returns numeric
+  language sql immutable parallel safe as $$ select 0.8::numeric $$;
+
+create or replace function aerovia.event_demand_max() returns numeric
+  language sql immutable parallel safe as $$ select 1.6::numeric $$;
+
+create or replace function aerovia.event_price_max() returns numeric
+  language sql immutable parallel safe as $$ select 0.20::numeric $$;
+
+create or replace function aerovia.event_clamp_demand(x numeric) returns numeric
+  language sql immutable parallel safe as $$
+  select least(aerovia.event_demand_max(), greatest(aerovia.event_demand_min(), x))
+$$;
+
+create or replace function aerovia.event_clamp_price(x numeric) returns numeric
+  language sql immutable parallel safe as $$
+  select least(aerovia.event_price_max(), greatest(0::numeric, x))
+$$;
+
+-- ---------- which events are running ----------
+-- Half-open window [starts_at, ends_at), matching runningAt() in the
+-- browser, so an event that ends at midnight and one that starts there
+-- never both apply.
+
+create or replace function aerovia.events_running(at timestamptz default now(), drafts boolean default false)
+returns setof aerovia.events language sql stable parallel safe as $$
+  select * from aerovia.events e
+   where (e.live or drafts) and at >= e.starts_at and at < e.ends_at
+   order by e.id
+$$;
+
+create or replace function aerovia.event_covers(e aerovia.events, p_code text)
+returns boolean language sql stable parallel safe as $$
+  select case e.scope
+    when 'world'   then true
+    when 'airport' then p_code = any (e.scope_keys)
+    else exists (select 1 from aerovia.airports a
+                  where a.code = p_code and a.cc = any (e.scope_keys))
+  end
+$$;
+
+create or replace function aerovia.event_product_matches(e aerovia.events, p_product text)
+returns boolean language sql immutable parallel safe as $$
+  select e.product = 'both' or p_product = 'both' or e.product = p_product
+$$;
+
+-- ---------- the resolution rule ----------
+-- Two overlapping events must not multiply. Per component the single
+-- largest deviation from neutral wins: +35% demand beside +25% demand is
+-- +35%, never +69%. Same rule as modifiers() in src/events.js.
+
+create or replace function aerovia.event_demand_at(p_code text, p_product text, at timestamptz default now())
+returns numeric language sql stable parallel safe as $$
+  select coalesce((
+    select aerovia.event_clamp_demand(e.demand)
+      from aerovia.events_running(at) e
+     where aerovia.event_covers(e, p_code) and aerovia.event_product_matches(e, p_product)
+     order by abs(aerovia.event_clamp_demand(e.demand) - 1) desc, e.id
+     limit 1), 1::numeric)
+$$;
+
+create or replace function aerovia.event_price_at(p_code text, p_product text, at timestamptz default now())
+returns numeric language sql stable parallel safe as $$
+  select coalesce((
+    select aerovia.event_clamp_price(e.price)
+      from aerovia.events_running(at) e
+     where aerovia.event_covers(e, p_code) and aerovia.event_product_matches(e, p_product)
+     order by aerovia.event_clamp_price(e.price) desc, e.id
+     limit 1), 0::numeric)
+$$;
+
+-- Which event gets the credit on a flight: the first by id among those
+-- that apply, matching provenance() in the browser.
+create or replace function aerovia.event_at(p_code text, p_product text, at timestamptz default now())
+returns text language sql stable parallel safe as $$
+  select e.id from aerovia.events_running(at) e
+   where aerovia.event_covers(e, p_code) and aerovia.event_product_matches(e, p_product)
+   order by e.id limit 1
+$$;
+
+-- ---------- provenance on a flight ----------
+-- A payment must stay reconstructable years later, so a flight records
+-- the event that priced it and the version of the rules in force. Filled
+-- by a trigger rather than by editing the accept functions: there are six
+-- of them across five migrations, and none of their logic changes here.
+-- While every entry is a draft this writes nulls.
+
+alter table aerovia.flights add column if not exists event_id      text;
+alter table aerovia.flights add column if not exists event_version int;
+
+create or replace function aerovia.stamp_flight_event() returns trigger
+language plpgsql as $$
+begin
+  if new.event_id is null then
+    new.event_id := aerovia.event_at(new.from_code, 'both', now());
+    if new.event_id is not null then
+      new.event_version := aerovia.event_calendar_version();
+    end if;
+  end if;
+  return new;
+end
+$$;
+
+drop trigger if exists flights_stamp_event on aerovia.flights;
+create trigger flights_stamp_event before insert on aerovia.flights
+  for each row execute function aerovia.stamp_flight_event();
+
+-- ---------- seed: the starter set, all drafts ----------
+-- Mirrors the EVENTS array in src/events.js entry for entry.
+
+insert into aerovia.events (id, v, title, blurb, scope, scope_keys, product, starts_at, ends_at, demand, price, reward, live) values
+  ('summer-coast-2027',   1, 'Summer coast',           'Leisure traffic to the southern coast and the islands.',
+   'country', '{ES,PT,IT,GR,HR,MT}', 'pax',   '2027-07-02T00:00:00Z', '2027-07-12T00:00:00Z', 1.35, 0.12, 'summer-coast-2027',   false),
+  ('parcel-peak-2027',    1, 'Parcel peak',            'Everybody ships at once and the freight board fills up.',
+   'world',   '{}',                  'cargo', '2027-12-06T00:00:00Z', '2027-12-13T00:00:00Z', 1.30, 0.10, 'parcel-peak-2027',    false),
+  ('airport-opening-kef', 1, 'Reykjavik opening week', 'A quiet airport wants its first scheduled services.',
+   'airport', '{KEF}',               'both',  '2027-03-08T00:00:00Z', '2027-03-13T00:00:00Z', 1.50, 0.15, 'first-service-kef',   false),
+  ('air-show-fra-2027',   1, 'Frankfurt air show',     'Charters in, spectators out, stands at a premium.',
+   'airport', '{FRA}',               'pax',   '2027-09-14T00:00:00Z', '2027-09-19T00:00:00Z', 1.40, 0.15, 'air-show-2027',       false),
+  ('relief-airlift-2027', 1, 'Relief airlift',         'A cooperative goal: tonnes delivered into the region.',
+   'country', '{GR,TR,BG,AL,MK}',    'cargo', '2027-05-10T00:00:00Z', '2027-05-17T00:00:00Z', 1.25, 0.08, 'relief-airlift-2027', false)
+on conflict (id) do update set
+  v = excluded.v, title = excluded.title, blurb = excluded.blurb,
+  scope = excluded.scope, scope_keys = excluded.scope_keys, product = excluded.product,
+  starts_at = excluded.starts_at, ends_at = excluded.ends_at,
+  demand = excluded.demand, price = excluded.price, reward = excluded.reward, live = excluded.live;
+
+-- >>>>>>>>>>>>>>>>>>>> 0021_popups.sql <<<<<<<<<<<<<<<<<<<<
+-- =====================================================================
+-- 0021_popups.sql — pop-up events, server side.
+--
+-- Stage E1 of docs/EVENTS_DESIGN.md, generator half. A pop-up is one
+-- short-lived job offered to one airline. Nothing is stored: the airline
+-- and the window are the seed, and this file regenerates the job the
+-- same way src/sim.js buildPopup() does.
+--
+-- WHERE IT LEAVES FROM IS NOT IN THE SEED. The seed decides what the job
+-- is; the origin is any airport where that airline actually has an idle
+-- aircraft, which aerovia.popup_origin_ok() checks against the fleet
+-- rows. A client asking for an airport it has nobody at gets nothing,
+-- however it built the id. That is the trust boundary, same as the slot
+-- board: the server never reads the client's numbers.
+--
+-- The accept path is deliberately NOT here. Booking a pop-up has to run
+-- the same range, turnaround, funds and stand checks as an ordinary
+-- accept, and those live in aerovia.accept_offer(); extending it is its
+-- own change with its own tests. Until then nothing can claim a pop-up,
+-- and the browser flag (Events.POPUP.enabled) is off.
+-- =====================================================================
+
+-- ---------- constants, mirrored from src/events.js ----------
+
+create or replace function aerovia.popup_window_ms() returns bigint
+  language sql immutable parallel safe as $$ select (12 * 60 * 60000)::bigint $$;
+
+create or replace function aerovia.popup_life_ms() returns bigint
+  language sql immutable parallel safe as $$ select (6 * 60 * 60000)::bigint $$;
+
+create or replace function aerovia.popup_chance() returns numeric
+  language sql immutable parallel safe as $$ select 0.55::numeric $$;
+
+create or replace function aerovia.popup_premium_max() returns numeric
+  language sql immutable parallel safe as $$ select 0.40::numeric $$;
+
+create or replace function aerovia.popup_premium_min() returns numeric
+  language sql immutable parallel safe as $$ select 0.15::numeric $$;
+
+-- kind table, in the order src/events.js lists them: the seed picks by index
+create or replace function aerovia.popup_kind(i int) returns text
+  language sql immutable parallel safe as $$
+  select (array['charter','positioning','freight','survey'])[i + 1]
+$$;
+
+create or replace function aerovia.popup_kind_pool(k text) returns int
+  language sql immutable parallel safe as $$
+  -- -1 means "fly toward home", 0 means "anywhere in the world"
+  select case k when 'charter' then 8 when 'positioning' then -1
+                when 'freight' then 60 when 'survey' then 0 end
+$$;
+
+create or replace function aerovia.popup_kind_cargo(k text) returns boolean
+  language sql immutable parallel safe as $$ select k = 'freight' $$;
+
+create or replace function aerovia.popup_kind_lift(k text) returns numeric
+  language sql immutable parallel safe as $$
+  select case k when 'charter' then 1.00 when 'positioning' then 0.55
+                when 'freight' then 0.85 when 'survey' then 0.70 end::numeric
+$$;
+
+-- ---------- the seed ----------
+-- Folds the characters of the airline key through h32, exactly as
+-- Events.airlineSeed() does in the browser. The key is the airline uuid
+-- online; local play uses its carrier name and never reaches this file.
+
+create or replace function aerovia.airline_seed(p_key text)
+returns bigint language plpgsql immutable parallel safe as $$
+declare h bigint := 2654435761;      -- 0x9e3779b1
+        i int;
+begin
+  for i in 1 .. length(p_key) loop
+    h := aerovia.h32((h # ascii(substr(p_key, i, 1))) & 4294967295);
+  end loop;
+  return h & 4294967295;
+end
+$$;
+
+-- Same shape as the slot board's seed: two 32-bit multiplies done in
+-- numeric, because a 32-bit value times a 32-bit constant overflows
+-- bigint near the top of the range.
+create or replace function aerovia.popup_seed(p_key text, p_win bigint)
+returns bigint language sql immutable parallel safe as $$
+  select mod(aerovia.airline_seed(p_key)::numeric * 2246822519, 4294967296)::bigint   -- 0x85ebca77
+       # mod(p_win::numeric * 3266489917, 4294967296)::bigint                         -- 0xc2b2ae3d
+$$;
+
+create or replace function aerovia.popup_window(at timestamptz default now())
+returns bigint language sql stable parallel safe as $$
+  select floor(aerovia.game_ms(at) / aerovia.popup_window_ms())::bigint
+$$;
+
+-- ---------- eligibility ----------
+-- An airport counts as an origin when the airline has an aircraft
+-- standing on it: not airborne, and nothing booked next.
+
+create or replace function aerovia.popup_origin_ok(p_airline uuid, p_code text, at timestamptz default now())
+returns boolean language sql stable parallel safe as $$
+  select exists (
+    select 1 from aerovia.aircraft ac
+     where ac.airline_id = p_airline
+       and ac.at_code = p_code
+       and ac.free_at <= at
+       and not exists (select 1 from aerovia.flights f
+                        where f.aircraft_id = ac.id and not f.settled))
+$$;
+
+-- ---------- the generator ----------
+-- Mirrors buildPopup() step for step. Returns no row for a quiet window
+-- or an airport that does not exist.
+
+create or replace function aerovia.popup(p_key text, p_win bigint, p_code text, p_home text)
+returns table (
+  popup_id   text,
+  kind       text,
+  from_code  text,
+  to_code    text,
+  dist_km    int,
+  cargo      boolean,
+  want_type  text,
+  load       numeric,
+  premium    numeric,
+  open_ms    bigint,
+  expires_ms bigint
+) language plpgsql stable parallel safe as $$
+declare seed bigint;
+        k    text;
+        pool int;
+        have int;
+        b    text;
+        d    double precision;
+        prem numeric;
+        open_at bigint;
+        a_lat double precision; a_lon double precision;
+        b_lat double precision; b_lon double precision;
+begin
+  select lat, lon into a_lat, a_lon from aerovia.airports where code = p_code;
+  if not found then return; end if;
+
+  seed := aerovia.popup_seed(p_key, p_win);
+  if aerovia.rnd(seed # 3585) >= aerovia.popup_chance() then return; end if;   -- 0x0e01
+
+  k    := aerovia.popup_kind(floor(aerovia.rnd(seed # 3586) * 4)::int);        -- 0x0e02
+  pool := aerovia.popup_kind_pool(k);
+
+  if pool = -1 then                                                            -- toward home
+    b := p_home;
+  elsif pool = 0 then                                                          -- anywhere
+    b := aerovia.pick_airport(seed # 3587, 2);
+  else
+    select count(*) into have from aerovia.near nr where nr.from_code = p_code;
+    select nr.to_code into b from aerovia.near nr
+     where nr.from_code = p_code
+       and nr.rank = floor(aerovia.rnd(seed # 3588) * least(pool, have))::int;
+  end if;
+
+  if b is null or b = p_code then
+    select nr.to_code into b from aerovia.near nr where nr.from_code = p_code and nr.rank = 0;
+  end if;
+  select lat, lon into b_lat, b_lon from aerovia.airports where code = b;
+  if not found then return; end if;
+  d := aerovia.gc_km(a_lat, a_lon, b_lat, b_lon);
+  if d < aerovia.min_hop_km() then
+    select nr.to_code into b from aerovia.near nr where nr.from_code = p_code and nr.rank = 0;
+    select lat, lon into b_lat, b_lon from aerovia.airports where code = b;
+    d := aerovia.gc_km(a_lat, a_lon, b_lat, b_lon);
+  end if;
+
+  prem := least(aerovia.popup_premium_max(),
+                (aerovia.popup_premium_min()
+                 + aerovia.rnd(seed # 3589)                                    -- 0x0e05
+                   * (aerovia.popup_premium_max() - aerovia.popup_premium_min()))
+                * aerovia.popup_kind_lift(k));
+
+  open_at := p_win * aerovia.popup_window_ms()
+             + floor(aerovia.rnd(seed # 3590) * aerovia.popup_window_ms() * 0.5)::bigint;
+
+  return query select
+    'p' || p_win,
+    k,
+    p_code,
+    b,
+    round(d)::int,
+    aerovia.popup_kind_cargo(k),
+    -- the class the job is sized for, same ladder as aerovia.offer()
+    case
+      when d < 700  then case when aerovia.popup_kind_cargo(k) then 'dh8f' else 'at72' end
+      when d < 1800 then case when aerovia.popup_kind_cargo(k) then 'dh8f' else 'e190' end
+      else               case when aerovia.popup_kind_cargo(k) then 'b75f' else 'a20n' end
+    end,
+    (0.62 + aerovia.rnd(seed # 3591) * 0.33)::numeric,                         -- 0x0e07
+    prem,
+    open_at,
+    open_at + aerovia.popup_life_ms();
+end
+$$;
+
+-- ---------- claims ----------
+-- One pop-up per airline per window, and the primary key is the whole
+-- guarantee — the same trick slot_claims uses. The window is part of the
+-- key, so two tabs racing to take the same pop-up resolve in the index.
+
+create table if not exists aerovia.popup_claims (
+  airline_id uuid   not null references aerovia.airlines(id) on delete cascade,
+  win        bigint not null,
+  popup_id   text   not null,
+  from_code  text   not null references aerovia.airports(code),
+  claimed_at timestamptz not null default now(),
+  primary key (airline_id, win)
+);
+create index if not exists popup_claims_airline_idx on aerovia.popup_claims (airline_id, claimed_at desc);
+
+alter table aerovia.popup_claims enable row level security;
+drop policy if exists popup_claims_read on aerovia.popup_claims;
+create policy popup_claims_read on aerovia.popup_claims
+  for select using (airline_id = aerovia.my_airline());
+grant select on aerovia.popup_claims to authenticated;
+
+-- A declined pop-up does not come back. Declining is free: no penalty,
+-- no reputation, nothing recorded but the fact that you said no.
+create table if not exists aerovia.popup_declines (
+  airline_id uuid   not null references aerovia.airlines(id) on delete cascade,
+  win        bigint not null,
+  at         timestamptz not null default now(),
+  primary key (airline_id, win)
+);
+alter table aerovia.popup_declines enable row level security;
+drop policy if exists popup_declines_read on aerovia.popup_declines;
+create policy popup_declines_read on aerovia.popup_declines
+  for select using (airline_id = aerovia.my_airline());
+grant select on aerovia.popup_declines to authenticated;
+
+create or replace function public.aerovia_popup_decline(p_win bigint)
+returns void language plpgsql security definer set search_path = aerovia, public as $$
+declare a_id uuid := aerovia.my_airline();
+begin
+  if a_id is null then raise exception 'no airline'; end if;
+  insert into aerovia.popup_declines (airline_id, win) values (a_id, p_win)
+  on conflict do nothing;
+end
+$$;
+revoke all on function public.aerovia_popup_decline(bigint) from public;
+grant execute on function public.aerovia_popup_decline(bigint) to authenticated;
+
+-- What the browser asks for: the pop-up on offer right now, if any, from
+-- an airport this airline really has an aircraft standing on. Returns no
+-- row once it has been claimed or declined.
+create or replace function public.aerovia_popup(at timestamptz default now())
+returns table (
+  popup_id text, kind text, from_code text, to_code text, dist_km int,
+  cargo boolean, want_type text, load numeric, premium numeric,
+  open_ms bigint, expires_ms bigint
+) language plpgsql stable security definer set search_path = aerovia, public as $$
+declare a     aerovia.airlines%rowtype;
+        w     bigint := aerovia.popup_window(at);
+        stands text[];
+        pick  text;
+        gnow  bigint := aerovia.game_ms(at);
+begin
+  select * into a from aerovia.airlines where id = aerovia.my_airline();
+  if not found then return; end if;
+  if exists (select 1 from aerovia.popup_claims   c where c.airline_id = a.id and c.win = w)
+  or exists (select 1 from aerovia.popup_declines d where d.airline_id = a.id and d.win = w)
+  then return; end if;
+
+  select array_agg(distinct ac.at_code order by ac.at_code) into stands
+    from aerovia.aircraft ac
+   where ac.airline_id = a.id and ac.at_code is not null and ac.free_at <= at
+     and not exists (select 1 from aerovia.flights f
+                      where f.aircraft_id = ac.id and not f.settled);
+  if stands is null or array_length(stands, 1) = 0 then return; end if;
+
+  pick := stands[1 + (floor(aerovia.rnd(aerovia.popup_seed(a.id::text, w) # 3592)
+                            * array_length(stands, 1))::int % array_length(stands, 1))];
+
+  return query
+    select p.* from aerovia.popup(a.id::text, w, pick, a.home) p
+     where gnow >= p.open_ms and gnow < p.expires_ms;
+end
+$$;
+revoke all on function public.aerovia_popup(timestamptz) from public;
+grant execute on function public.aerovia_popup(timestamptz) to authenticated;
+
+-- >>>>>>>>>>>>>>>>>>>> 0022_signed_in_only_again.sql <<<<<<<<<<<<<<<<<<<<
+-- =====================================================================
+-- 0020_signed_in_only_again.sql — the same door, shut again.
+--
+-- Run it last, after 0019. Safe to run twice, and worth running again after
+-- any later migration. It changes no data and no rule of the game.
+--
+-- 0017 to 0019 add functions, and on Supabase every new function can be
+-- called by a visitor who is not signed in until that right is taken away
+-- (see 0015 for why). This repeats what 0015 does, word for word, so the
+-- new ones are for signed-in players only as well.
+-- scripts/check-parity.mjs fails if a function is left open.
+-- =====================================================================
+
+do $$
+declare f record;
+begin
+  -- the API the browser talks to: every public.aerovia_ function
+  for f in
+    select p.oid::regprocedure as sig, p.proname
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public' and p.proname like 'aerovia\_%' and p.prokind = 'f'
+  loop
+    execute format('revoke execute on function %s from public, anon', f.sig);
+    execute format('grant execute on function %s to authenticated', f.sig);
+    if f.proname = 'aerovia_npc_count' then
+      execute format('grant execute on function %s to anon', f.sig);
+    end if;
+  end loop;
+
+  -- the inside of the game. What a signed-in player may run there stays as
+  -- it is: the row policies of 0004 call aerovia.my_airline() as the player.
+  for f in
+    select p.oid::regprocedure as sig
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'aerovia' and p.prokind = 'f'
+  loop
+    execute format('revoke execute on function %s from public, anon', f.sig);
+  end loop;
+
+  -- A function inside a view runs with the rights of whoever reads the
+  -- view. So the few that the visitors' views use stay open to them: today
+  -- that is level_of (plain arithmetic) and my_airline (nobody, for a
+  -- visitor). They are looked up, not listed, so this stays right when a
+  -- view changes.
+  for f in
+    with recursive v(oid) as (
+      select c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       where n.nspname = 'public' and has_table_privilege('anon', c.oid, 'select')
+         and c.relname in ('aerovia_airports', 'aerovia_aircraft_types', 'aerovia_live_traffic', 'aerovia_leaderboard')
+      union
+      select d.refobjid from v
+        join pg_rewrite w on w.ev_class = v.oid
+        join pg_depend d on d.objid = w.oid and d.classid = 'pg_rewrite'::regclass and d.refclassid = 'pg_class'::regclass
+        join pg_class c on c.oid = d.refobjid and c.relkind = 'v')
+    select distinct p.oid::regprocedure as sig
+      from v
+      join pg_rewrite w on w.ev_class = v.oid
+      join pg_depend d on d.objid = w.oid and d.classid = 'pg_rewrite'::regclass and d.refclassid = 'pg_proc'::regclass
+      join pg_proc p on p.oid = d.refobjid
+      join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'aerovia'
+  loop
+    execute format('grant execute on function %s to anon', f.sig);
+  end loop;
+end $$;
+
+-- And for functions added later. Supabase hands anon every new function in
+-- these schemas; this takes that standing gift back, for functions made by
+-- the role that runs this file (the one that runs every migration). A later
+-- migration then only has to do what they all do already: revoke execute
+-- from public, and grant it to authenticated.
+alter default privileges in schema public  revoke execute on functions from anon;
+alter default privileges in schema aerovia revoke execute on functions from anon;

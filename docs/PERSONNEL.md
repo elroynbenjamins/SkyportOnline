@@ -32,7 +32,7 @@ for a week comes back exactly as rich as its flights made it.
 | Promotions, noticed however they were earned | `crewWas()`, `crewRisen()` |
 | Where somebody is from and what they did before | `crewFrom()`, `crewPast()` |
 | The screen | `src/crew.js`, panel `#panel-crew` |
-| The same thing online | `supabase/migrations/0013_personnel.sql` |
+| The same thing online | `supabase/migrations/0018_personnel.sql` |
 
 Nothing is ticked here either, in keeping with
 [the architecture](ARCHITECTURE.md):

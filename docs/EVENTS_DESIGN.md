@@ -136,10 +136,10 @@ Each stage ships behind an independent feature flag, with additive migrations an
 | Piece | Where |
 | --- | --- |
 | Calendar, caps, window rules and the resolver | [src/events.js](../src/events.js) |
-| Same calendar server side, plus `event_demand_at` / `event_price_at` / `event_at` | [supabase/migrations/0013_events.sql](../supabase/migrations/0013_events.sql) |
+| Same calendar server side, plus `event_demand_at` / `event_price_at` / `event_at` | [supabase/migrations/0020_events.sql](../supabase/migrations/0020_events.sql) |
 | Provenance: `flights.event_id` and `flights.event_version`, filled by an insert trigger | same migration |
 | Pop-up generator, kinds, premium ceiling and eligibility (E1, generator half) | [src/sim.js](../src/sim.js) `buildPopup` / `popupFor`, constants in [src/events.js](../src/events.js) |
-| Same generator server side, claim and decline tables, `aerovia_popup()` | [supabase/migrations/0014_popups.sql](../supabase/migrations/0014_popups.sql) |
+| Same generator server side, claim and decline tables, `aerovia_popup()` | [supabase/migrations/0021_popups.sql](../supabase/migrations/0021_popups.sql) |
 | Calendar validation with no database: browser/SQL drift, caps, window length, crowding, real place names, resolver rules | `npm run test:events` ([scripts/check-events.mjs](../scripts/check-events.mjs)) |
 | Calendar parity against a live database | `npm run test:parity` ([scripts/check-parity.mjs](../scripts/check-parity.mjs)) |
 

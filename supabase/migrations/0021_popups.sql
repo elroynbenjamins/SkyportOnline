@@ -1,5 +1,5 @@
 -- =====================================================================
--- 0014_popups.sql — pop-up events, server side.
+-- 0021_popups.sql — pop-up events, server side.
 --
 -- Stage E1 of docs/EVENTS_DESIGN.md, generator half. A pop-up is one
 -- short-lived job offered to one airline. Nothing is stored: the airline

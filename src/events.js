@@ -7,7 +7,7 @@
    way a flight is two timestamps: whether it is running is a question you
    ask the clock, not state anybody has to maintain.
 
-   The calendar is mirrored in supabase/migrations/0013_events.sql and
+   The calendar is mirrored in supabase/migrations/0020_events.sql and
    scripts/check-parity.mjs asserts the two agree. They must. The browser
    shows a board the server validates against; if the two sides disagreed
    about which event was running, they would price the same offer
@@ -82,7 +82,9 @@ const POPUP_KINDS = [
 
    The five below are the starter set the design names, written out so the
    format is exercised by real data rather than by a hypothetical. */
-const EVENTS = [
+/* Not EVENTS: that name is the world events in data.js, and two top-level
+   consts of one name stop the second script from loading at all. */
+const CALENDAR = [
   { id: 'summer-coast-2027',   v: 1, title: 'Summer coast',
     blurb: 'Leisure traffic to the southern coast and the islands.',
     scope: { kind: 'country', cc: ['ES', 'PT', 'IT', 'GR', 'HR', 'MT'] }, product: 'pax',
@@ -117,7 +119,7 @@ const EVENTS = [
 var Events = (function () {
 
   var BY_ID = {};
-  EVENTS.forEach(function (e) { BY_ID[e.id] = e; });
+  CALENDAR.forEach(function (e) { BY_ID[e.id] = e; });
 
   function startMs(e) { return Date.parse(e.from); }
   function endMs(e) { return Date.parse(e.to); }
@@ -126,8 +128,8 @@ var Events = (function () {
      that ends at midnight and one that starts there never both apply. */
   function runningAt(at, includeDrafts) {
     var out = [];
-    for (var i = 0; i < EVENTS.length; i++) {
-      var e = EVENTS[i];
+    for (var i = 0; i < CALENDAR.length; i++) {
+      var e = CALENDAR[i];
       if (!e.live && !includeDrafts) continue;
       if (at >= startMs(e) && at < endMs(e)) out.push(e);
     }
@@ -137,8 +139,8 @@ var Events = (function () {
   /* Announced but not started yet, nearest first. */
   function upcoming(at, days, includeDrafts) {
     var until = at + days * 86400000, out = [];
-    for (var i = 0; i < EVENTS.length; i++) {
-      var e = EVENTS[i], s = startMs(e);
+    for (var i = 0; i < CALENDAR.length; i++) {
+      var e = CALENDAR[i], s = startMs(e);
       if (!e.live && !includeDrafts) continue;
       if (s > at && s <= until) out.push(e);
     }
@@ -219,7 +221,7 @@ var Events = (function () {
     airlineSeed: airlineSeed,
     CAPS: EVENT_CAPS,
     MIN_DAYS: EVENT_MIN_DAYS, MAX_DAYS: EVENT_MAX_DAYS, MAX_OVERLAP: EVENT_MAX_OVERLAP,
-    all: EVENTS, byId: BY_ID,
+    all: CALENDAR, byId: BY_ID,
     startMs: startMs, endMs: endMs,
     runningAt: runningAt, upcoming: upcoming,
     covers: covers, productMatches: productMatches,

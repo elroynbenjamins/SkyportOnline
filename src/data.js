@@ -306,7 +306,7 @@ const LOT_BUILDINGS = [
 const LOT_BY_ID = {}; LOT_BUILDINGS.forEach(function(b){ LOT_BY_ID[b.id] = b; });
 /* Surface access: the bus station and the train station do the same job, so
    they share one capped bonus instead of stacking without limit. Read by
-   Sim.surfaceFx() and mirrored by aerovia.surface_cap() in 0013_surface.sql.
+   Sim.surfaceFx() and mirrored by aerovia.surface_cap() in 0017_surface_access.sql.
    At the top of both, 11% + 5% is held back to 15%; with shops (+20% at home)
    that keeps permanent passenger uplift at the 35% ceiling in
    docs/LONG_TERM_BALANCE.md. */
@@ -334,7 +334,10 @@ const CLIENTS = [
   { name:'Silk & Sail',      what:'Tours and cruises' }
 ];
 
-/* What an airline can be painted in. */
+/* What an airline can be painted in. Stored by name, never as a value, so
+   nothing another player sends can end up in a style. White lettering reads
+   on all of them, and none is the yellow of a pick-up. Names are mirrored
+   in 0013_identity.sql. */
 const PAINTS = [
   { id:'green',  name:'Green',  hex:'#0a8558' }, { id:'teal',   name:'Teal',     hex:'#0b7a8a' },
   { id:'blue',   name:'Blue',   hex:'#1f63c6' }, { id:'violet', name:'Violet',   hex:'#5a4fcf' },
@@ -343,9 +346,16 @@ const PAINTS = [
 ];
 function paintOf(id) { return PAINTS.filter(function (p) { return p.id === id; })[0] || PAINTS[0]; }
 
-/* ---- what is happening in the world ---- */
-const EVENT_LIVE = 12;
-const EVENT_STEP_H = 1;
+/* ---- what is happening in the world ----
+   Events are not stored anywhere. Event number n opens at n * EVENT_STEP
+   and runs for EVENT_LIVE steps, so exactly EVENT_LIVE of them are running
+   at any moment and a new one starts every step. Which kind it is and where
+   it lands fall out of a hash of n, like everything else in this world.
+
+   pax and cargo are what they do to the pay of a job that touches the host
+   airport or anything within km of it. Mirrored in 0019_world_events_and_focus.sql. */
+const EVENT_LIVE = 12;                     // running at once, worldwide
+const EVENT_STEP_H = 1;                    // game hours between two starts
 const EVENTS = [
   { id:'fair',     name:'Trade fair',        what:'Exhibitors and buyers fly in for the week.',            pax: .32, cargo: .08, km:420, w:10 },
   { id:'final',    name:'Cup final',         what:'Two cities empty out towards one stadium.',             pax: .44, cargo:   0, km:300, w: 7 },
@@ -360,9 +370,15 @@ const EVENTS = [
 ];
 const EVENT_BY_ID = {}; EVENTS.forEach(function(e){ EVENT_BY_ID[e.id] = e; });
 
-/* ---- what kind of airline yours is ---- */
-const FOCUS_GATE = 5;
-const FOCUS_FEE = 25000;
+/* ---- what kind of airline yours is ----
+   One choice, free the first time and chargeable after that, that makes a
+   run play differently: the same board pays you a different amount from the
+   way the airline next door reads it. No building, no level, no unlock —
+   only a trade. fx keys: pax, cargo, short (under SHORT_KM), long (from
+   LONG_KM), rush (jobs posted at 45% more), all, xp.
+   Mirrored in 0019_world_events_and_focus.sql. */
+const FOCUS_GATE = 5;                      // level you may choose one from
+const FOCUS_FEE = 25000;                   // times level squared, to change later
 const SHORT_KM = 700, LONG_KM = 1800;
 const FOCUSES = [
   { id:'regional', name:'Regional network', blurb:'Many short legs, flown well. Feeder work and commuter traffic pay for themselves; nobody asks you to cross an ocean.',
@@ -415,7 +431,7 @@ const CARRIER_C = ['Air','Airways','Air Cargo','Aviation','Jet','Air Service','A
 
    Salaries, recruitment fees and rest rules are deliberately absent: an
    airline should never come back from a night away to find it in debt.
-   Mirrored in 0013_personnel.sql. */
+   Mirrored in 0018_personnel.sql. */
 const CREW_GATE = 3;                     // level you can start recruiting
 const CREW_ROLES = [
   { id:'pilot', name:'Pilot',      many:'Pilots',      where:'aircraft', what:'Flies the aircraft they are assigned to.' },

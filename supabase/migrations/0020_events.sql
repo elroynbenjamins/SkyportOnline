@@ -1,5 +1,5 @@
 -- =====================================================================
--- 0013_events.sql — the event calendar, server side.
+-- 0020_events.sql — the event calendar, server side.
 --
 -- Stage E0 of docs/EVENTS_DESIGN.md. This migration adds no gameplay: it
 -- adds the calendar the generator will later read, the resolution rule

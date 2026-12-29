@@ -1,5 +1,5 @@
 -- ======================================================================
--- 0013 — what is going on in the world, and what kind of airline you are.
+-- 0019_world_events_and_focus.sql — what is going on in the world, and what kind of airline you are.
 --
 -- Two things, both mirrored in src/data.js and src/sim.js:
 --
@@ -198,7 +198,7 @@ $$;
 
 alter table aerovia.ledger drop constraint if exists ledger_kind_check;
 alter table aerovia.ledger add constraint ledger_kind_check
-  check (kind in ('flight','purchase','upgrade','grant','lot','rent','refund','contract','focus'));
+  check (kind in ('flight','purchase','upgrade','grant','lot','rent','refund','contract','service','sale','crew','focus'));
 
 -- ---------- 6. choosing one ----------
 create or replace function public.aerovia_set_focus(p_focus text)
@@ -226,7 +226,8 @@ begin
          values (a_id, now(), 'focus', -fee, 'Became a ' || lower(nm));
   end if;
 end $$;
-grant execute on function public.aerovia_set_focus(text) to anon, authenticated;
+revoke execute on function public.aerovia_set_focus(text) from public, anon;
+grant execute on function public.aerovia_set_focus(text) to authenticated;
 
 -- ---------- 7. the board, with what is going on priced in ----------
 drop function if exists public.aerovia_board(int);
@@ -277,7 +278,8 @@ begin
    order by o.open_ms desc
    limit 800;
 end $$;
-grant execute on function public.aerovia_board(int) to anon, authenticated;
+revoke execute on function public.aerovia_board(int) from public, anon;
+grant execute on function public.aerovia_board(int) to authenticated;
 
 -- ---------- 8. taking a job, at what it is really worth ----------
 create or replace function aerovia.accept_slot(p_offer_id text, p_aircraft uuid)
@@ -473,7 +475,8 @@ begin
        values (a_id, ac.id, p_id, v_from, v_to, c.dist_km, v_go, v_go + dur, v_pay, v_cost, 'player',
                case when v_ferry > 0 then v_at end, v_ferry, c.cargo);
 end $$;
-grant execute on function public.aerovia_fly(text, uuid) to anon, authenticated;
+revoke execute on function public.aerovia_fly(text, uuid) from public, anon;
+grant execute on function public.aerovia_fly(text, uuid) to authenticated;
 
 -- ---------- 10. the page learns what the airline is ----------
 create or replace function public.aerovia_state()
@@ -486,7 +489,7 @@ begin
     'game_now',   aerovia.game_now(),
     'time_scale', aerovia.time_scale(),
     'airline', (select to_jsonb(x) from (
-        select id, name, home, cash, xp, aerovia.level_of(xp) as level, next_reg, focus, focus_at
+        select id, name, home, color, cash, xp, aerovia.level_of(xp) as level, next_reg, focus, focus_at
           from aerovia.airlines where id = a_id) x),
     'buildings', (select coalesce(jsonb_object_agg(building, level), '{}'::jsonb)
           from aerovia.buildings where airline_id = a_id),
@@ -500,9 +503,19 @@ begin
                 where airline_id = a_id and signed_at > now() - interval '1 day'),
     'kept',   (select count(*) from aerovia.contracts where airline_id = a_id and state = 'done'),
     'broken', (select count(*) from aerovia.contracts where airline_id = a_id and state in ('missed', 'dropped')),
+    'crew', (select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from (
+        select k.id, k.role, k.name, k.age, k.xp, k.legs, k.aircraft_id, k.training_until, k.course,
+               k.courses_done, k.hired_at
+          from aerovia.crew k where k.airline_id = a_id and k.left_at is null
+         order by k.role, k.hired_at) x),
+    'hired', (select coalesce(jsonb_agg(candidate_id), '[]'::jsonb) from aerovia.crew
+               where airline_id = a_id and candidate_id is not null
+                 and split_part(candidate_id, ':', 1)::bigint = floor(aerovia.game_ms() / aerovia.crew_window_ms())),
     'fleet', (select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from (
-        select ac.id, ac.reg, ac.type_id, ac.at_code, ac.free_at
-          from aerovia.aircraft ac where ac.airline_id = a_id order by ac.reg) x),
+        select ac.id, ac.reg, ac.type_id, ac.at_code, ac.free_at, ac.cond, ac.hours, ac.care_at
+          from aerovia.aircraft ac where ac.airline_id = a_id and ac.sold_at is null order by ac.reg) x),
+    'used', (select coalesce(jsonb_agg(used_id), '[]'::jsonb) from aerovia.aircraft
+              where airline_id = a_id and used_id is not null and bought_at > now() - interval '2 hours'),
     'flights', (select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from (
         select f.id, f.aircraft_id, f.from_code, f.to_code, f.dist_km,
                f.depart_at, f.arrive_at, f.pay, f.cost, f.flown_by,
@@ -515,3 +528,39 @@ begin
          order by l.id desc limit 25) x)
   );
 end $$;
+
+-- ---------- what a scheduler may choose from ----------
+-- The one from 0016, now with the pay a player gets for the same job: the
+-- event at either end and what kind of airline this is.
+create or replace function aerovia.sched_pick(
+  p_airline uuid, p_type text, p_cond numeric, p_at text, p_ms bigint, p_fuel int, p_cargo int)
+returns table (offer_id text, to_code text, dist_km int, cargo boolean, pay bigint, cost bigint, worn bigint, dur_s numeric)
+language sql stable security definer set search_path = aerovia, public as $$
+  with w as (select floor(p_ms / aerovia.window_ms())::bigint as win, aerovia.npc_count() as npcs,
+                    (select home from aerovia.airlines where id = p_airline) as home)
+  select o.offer_id, o.to_code, o.dist_km, o.cargo, y.pay, y.base + y.worn, y.worn, y.dur
+    from w
+    join aerovia.airports ap on ap.code = p_at
+    join aerovia.aircraft_types ty on ty.id = p_type
+    cross join generate_series(w.win - 1, w.win) k
+    cross join generate_series(0, aerovia.offers_per_airport() - 1) n
+    cross join lateral aerovia.offer(k, ap.idx * aerovia.offers_per_airport() + n) o
+    cross join lateral (select aerovia.flight_cost(o.dist_km, ty.id, p_fuel) as full_cost) x
+    cross join lateral (select
+        aerovia.focus_pay(
+          aerovia.lot_pay(aerovia.offer_pay(o.dist_km, o.load, o.urgency, o.want_type, ty.id, o.cargo, p_cargo,
+                                            aerovia.event_mult(o.from_code, o.to_code, o.cargo, o.open_ms)),
+                          p_airline, o.cargo, coalesce(w.home in (o.from_code, o.to_code), false)),
+          p_airline, o.dist_km, o.cargo, o.urgency > 1) as pay,
+        x.full_cost - round(ty.fee * 100 * aerovia.lot_fx(p_airline, 'solar'))::bigint as base,
+        round((x.full_cost - ty.fee * 100) * aerovia.worn_fuel(p_cond))::bigint as worn,
+        (o.dist_km::numeric / ty.speed_kmh) * 3600 * (1 - aerovia.lot_fx(p_airline, 'weather')) + 1320 as dur) y
+   where p_cond >= 15
+     and o.open_ms <= p_ms
+     and coalesce(aerovia.rival_ms(k, ap.idx * aerovia.offers_per_airport() + n, o.open_ms, w.npcs) > p_ms, true)
+     and not exists (select 1 from aerovia.slot_claims c where c.offer_id = o.offer_id)
+     and ty.range_km >= o.dist_km
+     and case when o.cargo then p_cargo >= 2 and ty.cargo_t >= 2 else ty.seats >= 1 end
+     and y.pay > y.base + y.worn
+   order by (y.pay - y.base - y.worn) / y.dur desc, o.offer_id collate "C" $$;
+revoke execute on function aerovia.sched_pick(uuid, text, numeric, text, bigint, int, int) from public, anon, authenticated;
